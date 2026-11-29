@@ -8294,22 +8294,7 @@ window.switchPengawasSidebarSection = function(secKey, keepSidebarOpen) {
   if (typeof switchAsesmenSub === 'function') switchAsesmenSub('asub-jadwal-pengawas');
   if (typeof renderJadwalPengawasIndividu === 'function') safeCall(renderJadwalPengawasIndividu);
 
-  document.querySelectorAll('.pengawas-menu-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.getAttribute('data-psec') === window._activePengawasSec);
-  });
-
-  const secJadwal = document.getElementById('pengawasSecJadwal');
-  const secRuang = document.getElementById('pengawasSecRuangSiswa');
-  const secAbsen = document.getElementById('pengawasSecAbsensi');
-
-  if (secJadwal) secJadwal.style.setProperty('display', (window._activePengawasSec === 'jadwal') ? 'block' : 'none', 'important');
-  if (secRuang) {
-    secRuang.style.setProperty('display', (window._activePengawasSec === 'ruang_siswa') ? 'block' : 'none', 'important');
-    if (window._activePengawasSec === 'ruang_siswa') {
-      secRuang.querySelectorAll('details').forEach(dt => { dt.open = true; });
-    }
-  }
-  if (secAbsen) secAbsen.style.setProperty('display', (window._activePengawasSec === 'absensi') ? 'block' : 'none', 'important');
+  syncPengawasSectionVisibility();
 
   const titleEl = document.getElementById('activePageTitle');
   if (titleEl) {
@@ -8322,8 +8307,8 @@ window.switchPengawasSidebarSection = function(secKey, keepSidebarOpen) {
     }
   }
 
-  if (!keepSidebarOpen && window.innerWidth <= 991 && typeof toggleMobileSidebar === 'function') {
-    toggleMobileSidebar(false);
+  if (!keepSidebarOpen && window.innerWidth <= 991 && typeof window.toggleMobileSidebar === 'function') {
+    window.toggleMobileSidebar(false);
   }
 };
 
@@ -8333,12 +8318,30 @@ function syncPengawasSectionVisibility() {
   const secJadwal = document.getElementById('pengawasSecJadwal');
   const secRuang = document.getElementById('pengawasSecRuangSiswa');
   const secAbsen = document.getElementById('pengawasSecAbsensi');
+
   if (secJadwal) secJadwal.style.setProperty('display', activeSec === 'jadwal' ? 'block' : 'none', 'important');
-  if (secRuang) secRuang.style.setProperty('display', activeSec === 'ruang_siswa' ? 'block' : 'none', 'important');
+  if (secRuang) {
+    secRuang.style.setProperty('display', activeSec === 'ruang_siswa' ? 'block' : 'none', 'important');
+    if (activeSec === 'ruang_siswa') {
+      secRuang.querySelectorAll('details').forEach(dt => { dt.open = true; });
+    }
+  }
   if (secAbsen) secAbsen.style.setProperty('display', activeSec === 'absensi' ? 'block' : 'none', 'important');
+
   document.querySelectorAll('.pengawas-menu-btn').forEach(btn => {
     btn.classList.toggle('active', btn.getAttribute('data-psec') === activeSec);
   });
+
+  const titleEl = document.getElementById('activePageTitle');
+  if (titleEl) {
+    if (activeSec === 'ruang_siswa') {
+      titleEl.textContent = 'Ruang, Kelas & Daftar Siswa Yang Diawasi';
+    } else if (activeSec === 'absensi') {
+      titleEl.textContent = 'Absensi Pengawas Ujian (Pilihan Hadir, TTD Digital & Ambil Gambar)';
+    } else {
+      titleEl.textContent = 'Jadwal Mengawas Per Pengawas Ujian';
+    }
+  }
 }
 
 function applyRolePermissions() {
@@ -8422,29 +8425,39 @@ function applyRolePermissions() {
         pengawasQuickGroup.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
         pengawasQuickGroup.innerHTML = `
           <div style="font-size:0.64rem;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:rgba(253,230,138,0.78);padding:4px 10px 2px;">Menu Pengawas Ujian</div>
-          <button type="button" class="nav-btn pengawas-menu-btn active" data-psec="jadwal" onclick="switchPengawasSidebarSection('jadwal')" style="white-space:normal;line-height:1.25;align-items:flex-start;">
+          <button type="button" id="pBtnJadwal" class="nav-btn pengawas-menu-btn active" data-psec="jadwal" style="white-space:normal;line-height:1.25;align-items:flex-start;">
             <span class="nav-icon" style="margin-top:1px;">📅</span>
             <span class="nav-label">1. Jadwal Mengawas Per Pengawas Ujian</span>
           </button>
-          <button type="button" class="nav-btn pengawas-menu-btn" data-psec="ruang_siswa" onclick="switchPengawasSidebarSection('ruang_siswa')" style="white-space:normal;line-height:1.25;align-items:flex-start;">
+          <button type="button" id="pBtnRuangSiswa" class="nav-btn pengawas-menu-btn" data-psec="ruang_siswa" style="white-space:normal;line-height:1.25;align-items:flex-start;">
             <span class="nav-icon" style="margin-top:1px;">🏫</span>
             <span class="nav-label">2. Ruang, Kelas & Daftar Siswa Yang Diawasi</span>
           </button>
-          <button type="button" class="nav-btn pengawas-menu-btn" data-psec="absensi" onclick="switchPengawasSidebarSection('absensi')" style="white-space:normal;line-height:1.25;align-items:flex-start;">
+          <button type="button" id="pBtnAbsensi" class="nav-btn pengawas-menu-btn" data-psec="absensi" style="white-space:normal;line-height:1.25;align-items:flex-start;">
             <span class="nav-icon" style="margin-top:1px;">✅</span>
             <span class="nav-label">3. Absensi Pengawas Ujian (Hadir, TTD & Foto)</span>
           </button>
           <div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.14);display:flex;flex-direction:column;gap:5px;">
-            <button type="button" class="nav-btn" onclick="if(typeof printJadwalPengawasIndividu==='function') printJadwalPengawasIndividu(); if(typeof toggleMobileSidebar==='function') toggleMobileSidebar(false);">
+            <button type="button" id="pBtnCetak" class="nav-btn">
               <span class="nav-icon">🖨️</span>
               <span class="nav-label">Cetak Jadwal Pengawas</span>
             </button>
-            <button type="button" class="nav-btn" style="color:#fecaca;" onclick="if(typeof handleLogout==='function') handleLogout();">
+            <button type="button" id="pBtnKeluar" class="nav-btn" style="color:#fecaca;">
               <span class="nav-icon">🚪</span>
               <span class="nav-label">Keluar Akun</span>
             </button>
           </div>
         `;
+        const b1 = pengawasQuickGroup.querySelector('#pBtnJadwal');
+        const b2 = pengawasQuickGroup.querySelector('#pBtnRuangSiswa');
+        const b3 = pengawasQuickGroup.querySelector('#pBtnAbsensi');
+        const b4 = pengawasQuickGroup.querySelector('#pBtnCetak');
+        const b5 = pengawasQuickGroup.querySelector('#pBtnKeluar');
+        if (b1) b1.addEventListener('click', function(e) { e.preventDefault(); e.stopPropagation(); window.switchPengawasSidebarSection('jadwal', false); });
+        if (b2) b2.addEventListener('click', function(e) { e.preventDefault(); e.stopPropagation(); window.switchPengawasSidebarSection('ruang_siswa', false); });
+        if (b3) b3.addEventListener('click', function(e) { e.preventDefault(); e.stopPropagation(); window.switchPengawasSidebarSection('absensi', false); });
+        if (b4) b4.addEventListener('click', function(e) { e.preventDefault(); e.stopPropagation(); if (typeof window.printJadwalPengawasIndividu === 'function') window.printJadwalPengawasIndividu(); if (typeof window.toggleMobileSidebar === 'function') window.toggleMobileSidebar(false); });
+        if (b5) b5.addEventListener('click', function(e) { e.preventDefault(); e.stopPropagation(); if (typeof window.handleLogout === 'function') window.handleLogout(); });
         navBar.appendChild(pengawasQuickGroup);
       }
       pengawasQuickGroup.style.setProperty('display', 'flex', 'important');
@@ -8676,17 +8689,30 @@ window.toggleSidebarDesktopOrMobile = function() {
   if (typeof origSwitchTab === 'function') {
     window.switchTab = function(tabId) {
       origSwitchTab.apply(this, arguments);
+      if (typeof isPengawasExamUser === 'function' && isPengawasExamUser()) {
+        if (typeof syncPengawasSectionVisibility === 'function') syncPengawasSectionVisibility();
+        return;
+      }
       const titleEl = document.getElementById('activePageTitle');
       if (titleEl && TAB_PAGE_TITLES[tabId]) {
         titleEl.textContent = TAB_PAGE_TITLES[tabId];
       }
-      if (window.innerWidth <= 991) {
+      if (window.innerWidth <= 991 && typeof window.toggleMobileSidebar === 'function') {
         window.toggleMobileSidebar(false);
       }
     };
   }
 })();
 
+document.addEventListener('click', function(ev) {
+  const btn = ev.target && ev.target.closest ? ev.target.closest('.pengawas-menu-btn') : null;
+  if (!btn) return;
+  const psec = btn.getAttribute('data-psec');
+  if (psec && typeof window.switchPengawasSidebarSection === 'function') {
+    ev.preventDefault();
+    window.switchPengawasSidebarSection(psec, false);
+  }
+}, true);
 </script>
 </body>
 </html>
