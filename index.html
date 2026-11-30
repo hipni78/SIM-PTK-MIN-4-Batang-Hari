@@ -983,6 +983,19 @@
           <div class="rombel-grid" id="dashboardWaliGrid"></div>
         </div>
         <div id="dashboardHarianPengawasBox" style="margin-top:14px;"></div>
+        <div class="card admin-only" id="dashboardLoginActivityCard" style="margin-top:14px;">
+          <div class="card-header">
+            <div>
+              <div class="card-title">👥 Informasi Siapa Saja yang Masuk ke Aplikasi</div>
+              <div id="dashLoginActivitySub" style="font-size:0.78rem;color:var(--text-muted);">Rekap akun GTK yang telah login ke sistem SIM-PTK MIN 4 Batang Hari</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm" onclick="syncFromCloud(true)">🔄 Tarik Log Terbaru</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="switchTab('tab-akses')">Lihat Semua Riwayat →</button>
+            </div>
+          </div>
+          <div id="dashLoginActivityBody"></div>
+        </div>
         <div class="card">
           <div class="card-header">
             <div class="card-title">Rekapitulasi Beban Kerja GTK (Tatap Muka vs Ekuivalensi KMA)</div>
@@ -1703,11 +1716,17 @@
         <div class="card" id="cardLoginHistory">
           <div class="card-header">
             <div>
-              <div class="card-title">Riwayat Login Pengguna (Hari, Tanggal & Jam)</div>
-              <div id="loginHistorySummary" style="font-size:0.78rem;color:var(--text-muted);">Mencatat siapa saja yang masuk ke aplikasi lengkap dengan hari, tanggal, dan jam</div>
+              <div class="card-title">Informasi Siapa Saja yang Masuk ke Aplikasi (Riwayat Login)</div>
+              <div id="loginHistorySummary" style="font-size:0.78rem;color:var(--text-muted);">Mencatat siapa saja yang masuk ke aplikasi lengkap dengan role/mode, hari, tanggal, dan jam</div>
             </div>
-            <button type="button" class="btn btn-danger btn-sm admin-only" onclick="clearLoginHistory()">🗑️ Hapus Riwayat</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <input type="text" id="searchLoginHistoryInput" class="form-control" style="width:200px;padding:6px 10px;" placeholder="Cari nama / kode / role..." oninput="renderLoginHistory()">
+              <button type="button" class="btn btn-sm" onclick="syncFromCloud(true)">🔄 Refresh dari Cloud</button>
+              <button type="button" class="btn btn-sm" onclick="exportLoginHistoryCsv()">📥 Ekspor CSV</button>
+              <button type="button" class="btn btn-danger btn-sm admin-only" onclick="clearLoginHistory()">🗑️ Hapus Riwayat</button>
+            </div>
           </div>
+          <div id="loginUniqueUsersBox" style="margin-bottom:14px;"></div>
           <div class="table-wrap">
             <table>
               <thead>
@@ -2603,9 +2622,24 @@ function applyLoadedCloudPayload(data, manualAlert) {
     const prevAbs = (appState && appState.asesmen2026 && appState.asesmen2026.absensiPengawas && typeof appState.asesmen2026.absensiPengawas === 'object')
       ? appState.asesmen2026.absensiPengawas
       : {};
+    const prevLogins = ensureLoginHistoryArray().slice();
     appState = data.payload;
     ensureStateIntegrity();
     ensureUsersExist();
+    const cloudLogins = Array.isArray(appState.loginHistory) ? appState.loginHistory : [];
+    const seenLoginIds = new Set();
+    const mergedLogins = [];
+    [...prevLogins, ...cloudLogins].forEach(item => {
+      if (!item || typeof item !== 'object') return;
+      const key = item.id || `${item.kode}_${item.tanggal}_${item.jam}`;
+      if (seenLoginIds.has(key)) return;
+      seenLoginIds.add(key);
+      mergedLogins.push(item);
+    });
+    mergedLogins.sort((a, b) => String(b.timestampIso || '').localeCompare(String(a.timestampIso || '')));
+    if (mergedLogins.length > 300) mergedLogins.length = 300;
+    appState.loginHistory = mergedLogins;
+    try { localStorage.setItem(LOGIN_HISTORY_KEY, JSON.stringify(mergedLogins)); } catch (e) {}
     const cloudAbs = (appState.asesmen2026 && appState.asesmen2026.absensiPengawas && typeof appState.asesmen2026.absensiPengawas === 'object')
       ? appState.asesmen2026.absensiPengawas
       : {};
@@ -5236,10 +5270,35 @@ function recordLoginActivity(user) {
   if (typeof renderLoginHistory === 'function') renderLoginHistory();
 }
 
+window.exportLoginHistoryCsv = function() {
+  const list = ensureLoginHistoryArray();
+  if (!list.length) {
+    alert('Belum ada data riwayat login untuk diekspor.');
+    return;
+  }
+  const rows = [['No', 'Kode', 'Nama Pengguna', 'NIP', 'Role / Mode', 'Hari', 'Tanggal', 'Jam']];
+  list.forEach((it, idx) => {
+    rows.push([idx + 1, it.kode || '-', it.nama || '-', it.nip || '-', it.role || '-', it.hari || '-', it.tanggal || '-', it.jam || '-']);
+  });
+  const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `Riwayat_Login_SIMPTK_MIN4_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+};
+
 window.renderLoginHistory = function() {
   const body = document.getElementById('loginHistoryBody');
   const sumEl = document.getElementById('loginHistorySummary');
-  if (!body) return;
+  const uniqBox = document.getElementById('loginUniqueUsersBox');
+  const dashBody = document.getElementById('dashLoginActivityBody');
+  const dashSub = document.getElementById('dashLoginActivitySub');
+
   const list = ensureLoginHistoryArray();
   const allEntries = (typeof buildAllPengawasAbsenEntries === 'function') ? buildAllPengawasAbsenEntries() : [];
   const rekapBody = document.getElementById('rekapAbsenPerPengawasBody');
@@ -5276,14 +5335,108 @@ window.renderLoginHistory = function() {
       : `<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:10px;">Belum ada rekap pengawas.</td></tr>`;
   }
 
-  if (sumEl) {
-    sumEl.textContent = `Total tercatat: ${list.length} aktivitas login (otomatis menyimpan Hari, Tanggal & Jam)`;
+  // Group unique users who have logged in
+  const uniqueMap = {};
+  list.forEach(item => {
+    const key = item.kode || item.nama || '-';
+    if (!uniqueMap[key]) {
+      uniqueMap[key] = {
+        kode: item.kode || '-',
+        nama: item.nama || '-',
+        nip: item.nip || '-',
+        roles: new Set([item.role || '-']),
+        count: 1,
+        lastHari: item.hari || '-',
+        lastTanggal: item.tanggal || '-',
+        lastJam: item.jam || '-'
+      };
+    } else {
+      uniqueMap[key].count += 1;
+      if (item.role) uniqueMap[key].roles.add(item.role);
+    }
+  });
+  const uniqueUsers = Object.values(uniqueMap);
+
+  if (uniqBox) {
+    if (!uniqueUsers.length) {
+      uniqBox.innerHTML = '';
+    } else {
+      uniqBox.innerHTML = `
+        <div style="background:var(--bg-mint);border:1px solid var(--border-soft);border-radius:12px;padding:10px 12px;">
+          <div style="font-weight:800;font-size:0.82rem;color:var(--emerald-900);margin-bottom:8px;">
+            Ringkasan Akun yang Sudah Masuk (${uniqueUsers.length} Pengguna Unik • ${list.length} Total Sesi Masuk):
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;">
+            ${uniqueUsers.map(u => `
+              <div style="background:#fff;border:1px solid var(--border-soft);border-radius:10px;padding:8px 10px;font-size:0.76rem;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <strong><span class="badge badge-gold">${u.kode}</span> ${u.nama}</strong>
+                  <span class="badge badge-ok">${u.count}x masuk</span>
+                </div>
+                <div style="color:var(--text-muted);margin-top:4px;">Mode: ${Array.from(u.roles).join(', ')}</div>
+                <div style="color:var(--emerald-800);font-weight:600;margin-top:2px;">Terakhir: ${u.lastHari}, ${u.lastTanggal} (${u.lastJam})</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
   }
-  if (!list.length) {
-    body.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);">Belum ada riwayat login yang tercatat.</td></tr>';
+
+  if (dashSub) {
+    dashSub.textContent = uniqueUsers.length > 0
+      ? `Tercatat ${uniqueUsers.length} pengguna unik (${list.length} total aktivitas masuk)`
+      : 'Belum ada aktivitas login pengguna yang tercatat';
+  }
+  if (dashBody) {
+    if (!uniqueUsers.length) {
+      dashBody.innerHTML = '<div style="font-size:0.8rem;color:var(--text-muted);">Belum ada pengguna yang tercatat masuk ke aplikasi.</div>';
+    } else {
+      dashBody.innerHTML = `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>No</th>
+                <th>Kode</th>
+                <th>Nama Pengguna</th>
+                <th>Mode / Role</th>
+                <th>Jumlah Masuk</th>
+                <th>Login Terakhir (Hari, Tanggal & Jam)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${uniqueUsers.slice(0, 15).map((u, i) => `
+                <tr>
+                  <td>${i + 1}</td>
+                  <td><span class="badge badge-gold">${u.kode}</span></td>
+                  <td><strong>${u.nama}</strong></td>
+                  <td><span class="badge badge-info">${Array.from(u.roles).join(', ')}</span></td>
+                  <td><strong>${u.count} kali</strong></td>
+                  <td>${u.lastHari}, ${u.lastTanggal} • <strong>${u.lastJam}</strong></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+  }
+
+  if (!body) return;
+  const q = (document.getElementById('searchLoginHistoryInput')?.value || '').trim().toLowerCase();
+  const filtered = q
+    ? list.filter(it => `${it.kode} ${it.nama} ${it.nip} ${it.role} ${it.hari} ${it.tanggal}`.toLowerCase().includes(q))
+    : list;
+
+  if (sumEl) {
+    sumEl.textContent = `Total tercatat: ${list.length} aktivitas masuk dari ${uniqueUsers.length} pengguna unik (otomatis menyimpan Hari, Tanggal & Jam)`;
+  }
+  if (!filtered.length) {
+    body.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);">Belum ada riwayat login yang sesuai filter.</td></tr>';
     return;
   }
-  body.innerHTML = list.map((item, idx) => `
+  body.innerHTML = filtered.map((item, idx) => `
     <tr>
       <td>${idx + 1}</td>
       <td><span class="badge badge-gold">${item.kode || '-'}</span></td>
