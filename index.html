@@ -733,6 +733,9 @@
       break-inside: avoid !important;
     }
   }
+  body:not(.is-admin-user) .admin-only {
+    display: none !important;
+  }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -2286,6 +2289,19 @@ window.handleLoginSubmit = function() {
     const modeSel = (document.getElementById('loginRoleModeSelect')?.value) || 'default';
     if (modeSel === 'pengawas' && userObj) {
       userObj = { ...userObj, role: 'Pengawas Ujian', baseRole: userObj.role || 'Guru' };
+    } else if (userObj) {
+      const isTrueAdmin = (
+        userObj.kode === 'RM' ||
+        userObj.kode === 'HP' ||
+        userObj.role === 'Kepala Madrasah' ||
+        userObj.role === 'Admin / Waka Kurikulum'
+      );
+      userObj = {
+        ...userObj,
+        role: isTrueAdmin
+          ? (userObj.role === 'Kepala Madrasah' || userObj.kode === 'RM' ? 'Kepala Madrasah' : 'Admin / Waka Kurikulum')
+          : (userObj.role || 'Guru')
+      };
     }
     resetBtn();
     if (errBox) {
@@ -2471,6 +2487,10 @@ function initApp() {
 }
 
   function loginSuccess(user) {
+  const modeSel = (document.getElementById('loginRoleModeSelect')?.value) || 'default';
+  if (modeSel === 'pengawas' && user) {
+    user = { ...user, role: 'Pengawas Ujian', baseRole: user.role || 'Guru' };
+  }
   currentUser = user;
   window.currentUser = user;
   recordLoginActivity(user);
@@ -2483,11 +2503,20 @@ function initApp() {
   if (chipEl) chipEl.textContent = `👤 ${user.nama} (${user.role})`;
 
   const isAdmin = (user.role === 'Kepala Madrasah' || user.role === 'Admin / Waka Kurikulum');
+  document.body.classList.toggle('is-admin-user', !!isAdmin);
+  document.body.classList.toggle('pengawas-mode', !!(user && user.role === 'Pengawas Ujian'));
   document.querySelectorAll('.admin-only').forEach(el => { el.style.display = isAdmin ? '' : 'none'; });
   safeCall(renderAll);
+  if (user && user.role === 'Pengawas Ujian') {
+    if (typeof switchTab === 'function') switchTab('tab-asesmen');
+    if (typeof switchAsesmenSub === 'function') switchAsesmenSub('asub-jadwal-pengawas');
+    if (typeof populatePengawasIndividuSelect === 'function') safeCall(populatePengawasIndividuSelect);
+    if (typeof renderJadwalPengawasIndividu === 'function') safeCall(renderJadwalPengawasIndividu);
+  }
   if (typeof applyRolePermissions === 'function') safeCall(applyRolePermissions);
   if (typeof syncPengawasSectionVisibility === 'function') syncPengawasSectionVisibility();
 }
+window.loginSuccess = loginSuccess;
 window.handleLogout = function() {
   try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
   document.body.classList.remove('pengawas-mode');
@@ -5169,6 +5198,7 @@ window.renderLoginHistory = function() {
   const sumEl = document.getElementById('loginHistorySummary');
   if (!body) return;
   const list = ensureLoginHistoryArray();
+  const allEntries = (typeof buildAllPengawasAbsenEntries === 'function') ? buildAllPengawasAbsenEntries() : [];
   const rekapBody = document.getElementById('rekapAbsenPerPengawasBody');
   if (rekapBody) {
     const byGtk = {};
@@ -9020,6 +9050,7 @@ function syncPengawasSectionVisibility() {
 
 function applyRolePermissions() {
   const admin = isAdminUser();
+  document.body.classList.toggle('is-admin-user', !!admin);
   document.querySelectorAll('.admin-only').forEach(el => {
     el.style.display = admin ? '' : 'none';
   });
