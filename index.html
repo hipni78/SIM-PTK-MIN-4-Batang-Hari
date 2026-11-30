@@ -3334,20 +3334,7 @@ function renderDashboard() {
         <td><strong>${wk.totalJp} JP</strong></td>
         <td><span class="badge ${wk.badgeClass}">${wk.statusTpg}</span></td>
       </tr>
-    `;
-  }).join('');
-}
-
-function renderMasterGtk() {
-  const q = (document.getElementById('searchGtkInput')?.value || '').toLowerCase();
-  const kat = document.getElementById('filterGtkKat')?.value || '';
-  const list = appState.gtk.filter(g => {
-    const matchQ = !q || g.nama.toLowerCase().includes(q) || (g.nip || '').includes(q) || g.kode.toLowerCase().includes(q);
-    const matchK = !kat || g.kategori === kat;
-    return matchQ && matchK;
-  });
-
-  document.getElementById('masterGtkBody').innerHTML = list.map(g => `
+    '"\'' + (g.nip || '') + '\'"'
     <tr>
       <td>${g.id}</td>
       <td><span class="badge badge-gold">${g.kode}</span></td>
@@ -5219,7 +5206,7 @@ window.exportEmisCsv = function() {
   const rows = appState.gtk.map(g => {
     const wk = calcWorkload(g.id);
     return [
-      g.kode, g.id, `"${g.nama}"`, `"'${g.nip || ''}"`, g.kategori, `"${g.sertifikasi || ''}"`,
+      g.kode, g.id, `"${g.nama}"`, "'" + (g.nip || '') + "'", g.kategori, `"${g.sertifikasi || ''}"`,
       g.nrg || '', wk.wali ? wk.wali.kelas : '', wk.jpTatapMuka, wk.jpEkuivalensiTotal, wk.totalJp, `"${wk.statusTpg}"`
     ].join(',');
   });
