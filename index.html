@@ -5156,8 +5156,28 @@ function ensureAsesmenState() {
   if (!appState.asesmen2026) {
     appState.asesmen2026 = JSON.parse(JSON.stringify(DEFAULT_SEED.asesmen2026));
   }
+  const reqDays = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+  if (!Array.isArray(appState.asesmen2026.jadwalUjian)) {
+    appState.asesmen2026.jadwalUjian = [];
+  }
+  const existingJuDays = new Set(appState.asesmen2026.jadwalUjian.map(j => j.hari));
+  reqDays.forEach(d => {
+    if (!existingJuDays.has(d)) {
+      const defItems = (DEFAULT_SEED.asesmen2026.jadwalUjian || []).filter(j => j.hari === d);
+      defItems.forEach(item => appState.asesmen2026.jadwalUjian.push(JSON.parse(JSON.stringify(item))));
+    }
+  });
   if (!Array.isArray(appState.asesmen2026.pengawasRuang) || appState.asesmen2026.pengawasRuang.length === 0) {
     generateRollingPengawas(true);
+  } else {
+    const existingPrKeys = new Set(appState.asesmen2026.pengawasRuang.map(r => `${r.hari}__${r.kelas}`));
+    const missingAny = reqDays.some(d => KELAS_ORDER.some(k => !existingPrKeys.has(`${d}__${k}`)));
+    if (missingAny) {
+      const prevMap = {};
+      appState.asesmen2026.pengawasRuang.forEach(r => { prevMap[`${r.hari}__${r.kelas}`] = r; });
+      generateRollingPengawas(true);
+      appState.asesmen2026.pengawasRuang = appState.asesmen2026.pengawasRuang.map(r => prevMap[`${r.hari}__${r.kelas}`] || r);
+    }
   }
 }
 
@@ -6775,8 +6795,8 @@ function renderAsesmenPrintPreview() {
             const g = gtkId ? getGtkById(gtkId) : null;
             return `<td style="text-align:center;font-weight:bold;font-size:7.4pt;padding:3px 2px;">${g ? g.kode : '-'}</td>`;
           }).join('');
-          const pMapelCell = `<td style="text-align:left;font-weight:bold;font-size:6.7pt;padding:2px 4px;white-space:nowrap;">${sInfo.labelText}</td>`;
-          matrixRowsHtml += `<tr>${hariCell}<td style="text-align:center;font-size:7pt;padding:2px;white-space:nowrap;">${sDef.label}</td><td style="text-align:center;font-size:6.8pt;padding:2px;white-space:nowrap;">${sDef.pukul}</td>${pMapelCell}${cells}</tr>`;
+          const pMapelCell = `<td style="text-align:left;font-weight:bold;font-size:6.4pt;padding:1.5px 3px;white-space:normal;line-height:1.1;">${sInfo.labelText}</td>`;
+          matrixRowsHtml += `<tr>${hariCell}<td style="text-align:center;font-size:6.6pt;padding:1.5px 1px;white-space:nowrap;">${sDef.label}</td><td style="text-align:center;font-size:6.4pt;padding:1.5px 1px;white-space:nowrap;">${sDef.pukul}</td>${pMapelCell}${cells}</tr>`;
         }
       });
     });
@@ -6789,25 +6809,25 @@ function renderAsesmenPrintPreview() {
       const g2 = eligibleLegend[r + colLen];
       const g3 = eligibleLegend[r + colLen * 2];
       legendRowsHtml += `<tr>
-        <td style="border:none !important;padding:1px 4px;font-size:7pt;text-align:left;width:33.3%;">${g1 ? `<strong>${g1.kode}</strong> : ${g1.nama}` : ''}</td>
-        <td style="border:none !important;padding:1px 4px;font-size:7pt;text-align:left;width:33.3%;">${g2 ? `<strong>${g2.kode}</strong> : ${g2.nama}` : ''}</td>
-        <td style="border:none !important;padding:1px 4px;font-size:7pt;text-align:left;width:33.4%;">${g3 ? `<strong>${g3.kode}</strong> : ${g3.nama}` : ''}</td>
+        <td style="border:none !important;padding:0.5px 3px;font-size:6.6pt;text-align:left;width:33.3%;line-height:1.15;">${g1 ? `<strong>${g1.kode}</strong> : ${g1.nama}` : ''}</td>
+        <td style="border:none !important;padding:0.5px 3px;font-size:6.6pt;text-align:left;width:33.3%;line-height:1.15;">${g2 ? `<strong>${g2.kode}</strong> : ${g2.nama}` : ''}</td>
+        <td style="border:none !important;padding:0.5px 3px;font-size:6.6pt;text-align:left;width:33.4%;line-height:1.15;">${g3 ? `<strong>${g3.kode}</strong> : ${g3.nama}` : ''}</td>
       </tr>`;
     }
 
     container.innerHTML = `
-      <div style="page-break-inside:avoid;break-inside:avoid;width:100%;">
+      <div style="width:100%;">
         ${kopHtml}
-        <div style="text-align:center;margin-bottom:5px;">
-          <h4 style="margin:0;font-size:10.5pt;text-decoration:underline;">JADWAL PENGAWAS RUANG ${cfg.namaKegiatan}</h4>
-          <p style="margin:2px 0;font-size:8.5pt;"><strong>MIN 4 BATANG HARI • TANGGAL ${cfg.tanggalMulai.toUpperCase()} S.D. ${cfg.tanggalSelesai.toUpperCase()}</strong></p>
+        <div style="text-align:center;margin-bottom:4px;">
+          <h4 style="margin:0;font-size:10pt;text-decoration:underline;">JADWAL PENGAWAS RUANG ${cfg.namaKegiatan}</h4>
+          <p style="margin:1px 0;font-size:8pt;"><strong>MIN 4 BATANG HARI • TANGGAL 30 NOPEMBER 2026 S.D. 04 DESEMBER 2026</strong></p>
         </div>
-        <table class="print-table" style="margin-top:3px;width:100%;table-layout:fixed;">
+        <table class="print-table" style="margin-top:2px;width:100%;table-layout:fixed;">
           <colgroup>
-            <col style="width:68px;">
-            <col style="width:34px;">
-            <col style="width:54px;">
-            <col style="width:104px;">
+            <col style="width:66px;">
+            <col style="width:32px;">
+            <col style="width:52px;">
+            <col style="width:118px;">
             ${KELAS_ORDER.map(() => `<col>`).join('')}
           </colgroup>
           <thead>
