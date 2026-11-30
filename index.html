@@ -2284,12 +2284,7 @@ window.handleLoginSubmit = function() {
 
   function finishLoginOk(userObj) {
     const modeSel = (document.getElementById('loginRoleModeSelect')?.value) || 'default';
-    const isAdminAccount = (
-      userObj &&
-      (userObj.kode === 'RM' || userObj.kode === 'HP' ||
-       userObj.role === 'Kepala Madrasah' || userObj.role === 'Admin / Waka Kurikulum')
-    );
-    if (modeSel === 'pengawas' && !isAdminAccount) {
+    if (modeSel === 'pengawas' && userObj) {
       userObj = { ...userObj, role: 'Pengawas Ujian', baseRole: userObj.role || 'Guru' };
     }
     resetBtn();
@@ -3045,6 +3040,7 @@ function getRunningExamDay() {
 function isPimpinanPanitiaOrWakaUser() {
   const u = window.currentUser || currentUser;
   if (!u) return false;
+  if (u.role === 'Pengawas Ujian') return false;
   if (u.role === 'Kepala Madrasah' || u.role === 'Admin / Waka Kurikulum' || u.kode === 'RM' || u.kode === 'HP') {
     return true;
   }
