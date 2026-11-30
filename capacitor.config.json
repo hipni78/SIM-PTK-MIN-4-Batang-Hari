@@ -1,0 +1,13 @@
+{
+  "appId": "id.my.min4batanghari.simptk",
+  "appName": "SIM-PTK MIN 4 Batang Hari",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": [
+      "hipni78.github.io",
+      "script.google.com",
+      "script.googleusercontent.com"
+    ]
+  }
+}

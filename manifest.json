@@ -1,0 +1,25 @@
+{
+  "name": "SIM-PTK MIN 4 Batang Hari",
+  "short_name": "SIM-PTK MIN4",
+  "description": "Sistem Pembagian Tugas GTK, Ekuivalensi TPG, Jadwal Full Day & Asesmen MIN 4 Batang Hari",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#04291f",
+  "theme_color": "#073d2e",
+  "icons": [
+    {
+      "src": "icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

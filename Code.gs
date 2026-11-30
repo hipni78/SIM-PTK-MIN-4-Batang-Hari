@@ -1,324 +1,402 @@
-const SPREADSHEET_ID = '1YSmpFaCuEvCfS9hU2-xqRVOj194WuQYin7GU0b9Umxc';
+const SPREADSHEET_ID = '1G9xUZrrFN10nXeggxTL65RTDw55uWeHhNGznqQCGWSc';
+const SNAPSHOT_SHEET = 'SIMPTK_SNAPSHOT_V1';
+const SNAPSHOT_CHUNKS_SHEET = 'SIMPTK_SNAP_CHUNKS';
+const ABSEN_SHEET = 'ABSEN_PENGAWAS_V1';
+const ABSEN_ROWS_SHEET = 'ABSEN_PENGAWAS_ROWS';
+const LOGIN_LOG_SHEET = 'RIWAYAT_LOGIN_V1';
+const MAX_CELL_CHARS = 45000;
 
 function doGet(e) {
   try {
-    const action = (e && e.parameter && e.parameter.action) ? String(e.parameter.action) : 'web_app';
-    if (action === 'load_simptk') {
-      const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-      const payload = readSnapshotPayloadFromSheet(ss);
-      if (payload) return jsonResponse({ status: 'ok', payload: stripPinsFromPayload(payload) });
-      return jsonResponse({ status: 'empty' });
-    }
+    const params = (e && e.parameter) || {};
+    const action = String(params.action || '').trim();
+
     if (action === 'verify_login') {
-      const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-      const user = (e && e.parameter && e.parameter.user) ? String(e.parameter.user) : '';
-      const pin = (e && e.parameter && e.parameter.pin) ? String(e.parameter.pin) : '';
-      return jsonResponse(verifyLoginServer(ss, user, pin));
+      const userKey = String(params.user || '').trim().toUpperCase();
+      const pinKey = String(params.pin || '').trim();
+      const snap = readSnapshotPayload();
+      const users = (snap && Array.isArray(snap.users) && snap.users.length > 0)
+        ? snap.users
+        : buildDefaultUsersFromGtk((snap && snap.gtk) || []);
+
+      const found = users.find(u =>
+        String(u.kode || '').trim().toUpperCase() === userKey ||
+        (u.nip && String(u.nip).trim() === userKey) ||
+        String(u.nama || '').trim().toUpperCase() === userKey
+      );
+
+      if (!found) {
+        return jsonOut({ status: 'err', message: 'Akun GTK tidak ditemukan di database.' });
+      }
+
+      const isAdmin = (
+        found.kode === 'RM' ||
+        found.kode === 'HP' ||
+        found.role === 'Kepala Madrasah' ||
+        found.role === 'Admin / Waka Kurikulum'
+      );
+      const expectedPin = (found.pin && String(found.pin).trim())
+        ? String(found.pin).trim()
+        : (isAdmin ? '123456' : '1234');
+
+      if (pinKey !== expectedPin) {
+        return jsonOut({ status: 'err', message: 'PIN keamanan akun tidak sesuai.' });
+      }
+
+      const userObj = {
+        gtkId: found.gtkId || found.id || found.kode,
+        kode: found.kode,
+        nama: found.nama,
+        nip: found.nip || '',
+        role: found.role || (isAdmin ? 'Admin / Waka Kurikulum' : 'Guru')
+      };
+      appendLoginLogRow(userObj);
+      return jsonOut({ status: 'ok', user: userObj });
     }
-    if (action === 'ping') {
-      return jsonResponse({ status: 'ok', app: 'SIM-PTK MIN 4 BATANG HARI V15', spreadsheet: 'MADRASAH_ASSESSMENT_CORE_2027' });
+
+    if (action === 'get_absen_pengawas') {
+      const absMap = readAbsensiMap();
+      return jsonOut({ status: 'ok', absensiPengawas: absMap });
     }
+
+    if (action === 'load_simptk') {
+      const snap = readSnapshotPayload();
+      const absMap = readAbsensiMap();
+      const serverLogins = readLoginLogRows();
+      if (!snap && Object.keys(absMap).length === 0 && serverLogins.length === 0) {
+        return jsonOut({ status: 'empty', message: 'Snapshot belum tersedia.' });
+      }
+      const baseSnap = snap || {};
+      if (!baseSnap.asesmen2026) baseSnap.asesmen2026 = {};
+      baseSnap.asesmen2026.absensiPengawas = {
+        ...(baseSnap.asesmen2026.absensiPengawas || {}),
+        ...absMap
+      };
+      baseSnap.loginHistory = mergeServerAndSnapLogins(serverLogins, baseSnap.loginHistory || []);
+      return jsonOut({ status: 'ok', payload: baseSnap });
+    }
+
     return HtmlService.createHtmlOutputFromFile('index')
-      .setTitle('SIM-PTK MIN 4 Batang Hari — Pembagian Tugas GTK & Jadwal Full Day')
-      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
-      .addMetaTag('viewport', 'width=device-width, initial-scale=1.0, maximum-scale=5.0');
+      .setTitle('SIM-PTK MIN 4 Batang Hari')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
   } catch (err) {
-    return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: err.toString() }))
-      .setMimeType(ContentService.MimeType.JSON);
+    return jsonOut({ status: 'err', message: err.message || String(err) });
   }
 }
 
 function doPost(e) {
   try {
-    const body = JSON.parse(e && e.postData && e.postData.contents ? e.postData.contents : '{}');
-    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-    const nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd HH:mm:ss');
-    if (body.action === 'verify_login') {
-      return jsonResponse(verifyLoginServer(ss, body.user, body.pin));
+    const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+    const body = JSON.parse(raw);
+    const action = String(body.action || '').trim();
+
+    if (action === 'save_absen_pengawas') {
+      const absMap = body.absensiPengawas || {};
+      writeAbsensiMap(absMap, body.updatedBy || 'Pengawas');
+      return jsonOut({ status: 'ok', message: 'Absensi pengawas tersimpan.' });
     }
-    if (body.action === 'change_pin') {
-      return jsonResponse(changePinServer(ss, body.kode, body.newPin, body.updatedBy));
+
+    if (action === 'save_simptk') {
+      const payload = body.payload || {};
+      writeSnapshotPayload(payload, body.updatedBy || 'SIM-PTK Web');
+      if (payload.asesmen2026 && payload.asesmen2026.absensiPengawas) {
+        writeAbsensiMap(payload.asesmen2026.absensiPengawas, body.updatedBy || 'SIM-PTK Web');
+      }
+      return jsonOut({ status: 'ok', message: 'Data SIM-PTK tersimpan.' });
     }
-    if (body.action === 'save_simptk') {
-      const res = writeSnapshotToSheet(ss, body.payload, body.updatedBy);
-      return jsonResponse(res);
-    }
-    return jsonResponse({ status: 'ignored' });
+
+    return jsonOut({ status: 'err', message: 'Action tidak dikenal: ' + action });
   } catch (err) {
-    return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: err.toString() }))
-      .setMimeType(ContentService.MimeType.JSON);
+    return jsonOut({ status: 'err', message: err.message || String(err) });
   }
 }
 
-function jsonResponse(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+function verifyLoginFromClient(userKey, pinKey) {
+  const uKey = String(userKey || '').trim().toUpperCase();
+  const pKey = String(pinKey || '').trim();
+  const snap = readSnapshotPayload();
+  const users = (snap && Array.isArray(snap.users) && snap.users.length > 0)
+    ? snap.users
+    : buildDefaultUsersFromGtk((snap && snap.gtk) || []);
+  const found = users.find(u =>
+    String(u.kode || '').trim().toUpperCase() === uKey ||
+    (u.nip && String(u.nip).trim() === uKey) ||
+    String(u.nama || '').trim().toUpperCase() === uKey
+  );
+  if (!found) return { status: 'err', message: 'Akun GTK tidak ditemukan.' };
+  const isAdmin = (
+    found.kode === 'RM' ||
+    found.kode === 'HP' ||
+    found.role === 'Kepala Madrasah' ||
+    found.role === 'Admin / Waka Kurikulum'
+  );
+  const expectedPin = (found.pin && String(found.pin).trim())
+    ? String(found.pin).trim()
+    : (isAdmin ? '123456' : '1234');
+  if (pKey !== expectedPin) return { status: 'err', message: 'PIN keamanan akun tidak sesuai.' };
+  const userObj = {
+    gtkId: found.gtkId || found.id || found.kode,
+    kode: found.kode,
+    nama: found.nama,
+    nip: found.nip || '',
+    role: found.role || (isAdmin ? 'Admin / Waka Kurikulum' : 'Guru')
+  };
+  appendLoginLogRow(userObj);
+  return { status: 'ok', user: userObj };
 }
 
-const MAX_CELL_CHARS = 45000;
+function loadSimptkForClient() {
+  const snap = readSnapshotPayload();
+  const absMap = readAbsensiMap();
+  const serverLogins = readLoginLogRows();
+  if (!snap && Object.keys(absMap).length === 0 && serverLogins.length === 0) return { status: 'empty' };
+  const baseSnap = snap || {};
+  if (!baseSnap.asesmen2026) baseSnap.asesmen2026 = {};
+  baseSnap.asesmen2026.absensiPengawas = {
+    ...(baseSnap.asesmen2026.absensiPengawas || {}),
+    ...absMap
+  };
+  baseSnap.loginHistory = mergeServerAndSnapLogins(serverLogins, baseSnap.loginHistory || []);
+  return { status: 'ok', payload: baseSnap };
+}
 
-function readSnapshotPayloadFromSheet(ss) {
-  const sh = ss.getSheetByName('SIMPTK_STATE_SNAPSHOT');
-  if (!sh || sh.getLastRow() < 2) return null;
-  const lastRow = sh.getLastRow();
-  const lastCol = sh.getLastColumn();
-  const headers = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h).trim().toUpperCase());
-  const payloadColIdx = headers.indexOf('PAYLOAD_JSON') >= 0 ? headers.indexOf('PAYLOAD_JSON') + 1 : 2;
-  const chunkColIdx = headers.indexOf('CHUNK_INFO') >= 0 ? headers.indexOf('CHUNK_INFO') + 1 : -1;
+function saveSimptkFromClient(payload, updatedBy) {
+  writeSnapshotPayload(payload, updatedBy || 'GAS Client');
+  if (payload && payload.asesmen2026 && payload.asesmen2026.absensiPengawas) {
+    writeAbsensiMap(payload.asesmen2026.absensiPengawas, updatedBy || 'GAS Client');
+  }
+  return { status: 'ok' };
+}
 
-  if (chunkColIdx >= 1) {
-    const firstChunkInfo = String(sh.getRange(2, chunkColIdx).getValue() || '').trim();
-    const match = firstChunkInfo.match(/^1\/(\d+)$/);
-    if (match) {
-      const totalChunks = parseInt(match[1], 10);
-      const parts = [];
-      let complete = true;
-      for (let i = 0; i < totalChunks; i++) {
-        const r = 2 + i;
-        if (r > lastRow) { complete = false; break; }
-        const cInfo = String(sh.getRange(r, chunkColIdx).getValue() || '').trim();
-        if (cInfo !== `${i + 1}/${totalChunks}`) { complete = false; break; }
-        parts.push(String(sh.getRange(r, payloadColIdx).getValue() || ''));
-      }
-      if (complete) {
-        try {
-          const joined = parts.join('');
-          const parsed = JSON.parse(joined);
-          if (parsed && Array.isArray(parsed.gtk) && parsed.gtk.length >= 1) {
-            return parsed;
-          }
-        } catch (e) {}
-      }
+function appendLoginLogRow(userObj) {
+  try {
+    const sh = getOrCreateSheet(LOGIN_LOG_SHEET, ['log_id', 'kode', 'nama', 'nip', 'role', 'hari', 'tanggal', 'jam', 'timestamp_iso']);
+    const now = new Date();
+    const tz = 'Asia/Jakarta';
+    const hariList = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    const bulanList = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    const wibStr = Utilities.formatDate(now, tz, 'yyyy-MM-dd HH:mm:ss');
+    const parts = wibStr.split(' ');
+    const dParts = parts[0].split('-');
+    const dtLocal = new Date(Number(dParts[0]), Number(dParts[1]) - 1, Number(dParts[2]));
+    const hari = hariList[dtLocal.getDay()];
+    const tanggal = dParts[2] + ' ' + bulanList[Number(dParts[1]) - 1] + ' ' + dParts[0];
+    const jam = parts[1];
+    const logId = 'SRV-' + now.getTime();
+    sh.appendRow([logId, userObj.kode || '-', userObj.nama || '-', userObj.nip || '-', userObj.role || '-', hari, tanggal, jam, now.toISOString()]);
+  } catch (e) {}
+}
+
+function readLoginLogRows() {
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const sh = ss.getSheetByName(LOGIN_LOG_SHEET);
+    if (!sh || sh.getLastRow() < 2) return [];
+    const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 9).getValues();
+    return vals.map(r => ({
+      id: String(r[0] || ''),
+      kode: String(r[1] || '-'),
+      nama: String(r[2] || '-'),
+      nip: String(r[3] || '-'),
+      role: String(r[4] || '-'),
+      hari: String(r[5] || '-'),
+      tanggal: String(r[6] || '-'),
+      jam: String(r[7] || '-'),
+      timestampIso: String(r[8] || '')
+    })).reverse();
+  } catch (e) {
+    return [];
+  }
+}
+
+function mergeServerAndSnapLogins(serverList, snapList) {
+  const seen = {};
+  const merged = [];
+  const all = [].concat(serverList || [], snapList || []);
+  all.forEach(it => {
+    if (!it) return;
+    const k = it.id || (it.kode + '_' + it.tanggal + '_' + it.jam);
+    if (seen[k]) return;
+    seen[k] = true;
+    merged.push(it);
+  });
+  merged.sort((a, b) => String(b.timestampIso || '').localeCompare(String(a.timestampIso || '')));
+  return merged.slice(0, 300);
+}
+
+function getOrCreateSheet(name, headers) {
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  let sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    if (headers && headers.length > 0) {
+      sh.getRange(1, 1, 1, headers.length).setValues([headers]);
     }
   }
+  return sh;
+}
 
-  for (let r = 2; r <= lastRow; r++) {
-    const val = sh.getRange(r, payloadColIdx).getValue();
-    if (val && typeof val === 'string' && val.trim().startsWith('{')) {
+function writeSnapshotPayload(payload, updatedBy) {
+  const ts = new Date().toISOString();
+  const by = String(updatedBy || '');
+  const clone = JSON.parse(JSON.stringify(payload || {}));
+  if (clone && clone.asesmen2026 && clone.asesmen2026.absensiPengawas) {
+    delete clone.asesmen2026.absensiPengawas;
+  }
+  const jsonStr = JSON.stringify(clone);
+  const shChunks = getOrCreateSheet(SNAPSHOT_CHUNKS_SHEET, ['chunk_index', 'updated_at', 'updated_by', 'chunk_json']);
+  shChunks.clearContents();
+  shChunks.getRange(1, 1, 1, 4).setValues([['chunk_index', 'updated_at', 'updated_by', 'chunk_json']]);
+
+  const rows = [];
+  for (let i = 0, idx = 0; i < jsonStr.length; i += MAX_CELL_CHARS, idx++) {
+    rows.push([idx, ts, by, jsonStr.slice(i, i + MAX_CELL_CHARS)]);
+  }
+  if (rows.length > 0) {
+    shChunks.getRange(2, 1, rows.length, 4).setValues(rows);
+  }
+
+  const shMeta = getOrCreateSheet(SNAPSHOT_SHEET, ['updated_at', 'updated_by', 'summary_info']);
+  const infoText = 'CHUNKS:' + rows.length + ' | LEN:' + jsonStr.length;
+  if (shMeta.getLastRow() >= 2) {
+    shMeta.getRange(2, 1, 1, 3).setValues([[ts, by, infoText]]);
+  } else {
+    shMeta.appendRow([ts, by, infoText]);
+  }
+}
+
+function readSnapshotPayload() {
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const shChunks = ss.getSheetByName(SNAPSHOT_CHUNKS_SHEET);
+  if (shChunks && shChunks.getLastRow() >= 2) {
+    const vals = shChunks.getRange(2, 1, shChunks.getLastRow() - 1, 4).getValues();
+    vals.sort((a, b) => Number(a[0]) - Number(b[0]));
+    const fullStr = vals.map(r => String(r[3] || '')).join('');
+    if (fullStr) {
       try {
-        const parsed = JSON.parse(val);
-        if (parsed && Array.isArray(parsed.gtk) && parsed.gtk.length >= 1) {
-          return parsed;
+        return JSON.parse(fullStr);
+      } catch (e) {}
+    }
+  }
+  const sh = ss.getSheetByName(SNAPSHOT_SHEET);
+  if (!sh || sh.getLastRow() < 2) return null;
+  const raw = sh.getRange(2, 3).getValue();
+  if (!raw || String(raw).indexOf('CHUNKS:') === 0) return null;
+  try {
+    return JSON.parse(String(raw));
+  } catch (e) {
+    return null;
+  }
+}
+
+function writeAbsensiMap(absMap, updatedBy) {
+  const ts = new Date().toISOString();
+  const by = String(updatedBy || '');
+  const mapObj = (absMap && typeof absMap === 'object') ? absMap : {};
+  const keys = Object.keys(mapObj);
+
+  const shRows = getOrCreateSheet(ABSEN_ROWS_SHEET, [
+    'abs_key', 'hadir', 'waktu_hadir', 'ttd_data_url', 'foto_data_url', 'updated_at', 'updated_by'
+  ]);
+
+  const existingMap = {};
+  if (shRows.getLastRow() >= 2) {
+    const data = shRows.getRange(2, 1, shRows.getLastRow() - 1, 7).getValues();
+    data.forEach((row, idx) => {
+      const k = String(row[0] || '').trim();
+      if (k) {
+        existingMap[k] = {
+          rowIndex: idx + 2,
+          hadir: !!row[1],
+          waktuHadir: String(row[2] || ''),
+          ttdDataUrl: String(row[3] || ''),
+          fotoDataUrl: String(row[4] || '')
+        };
+      }
+    });
+  }
+
+  keys.forEach(k => {
+    const incoming = mapObj[k] || {};
+    const prev = existingMap[k] || { hadir: false, waktuHadir: '', ttdDataUrl: '', fotoDataUrl: '' };
+    const mergedTtd = String(incoming.ttdDataUrl || prev.ttdDataUrl || '').slice(0, MAX_CELL_CHARS);
+    const mergedFoto = String(incoming.fotoDataUrl || prev.fotoDataUrl || '').slice(0, MAX_CELL_CHARS);
+    const mergedHadir = !!(incoming.hadir || prev.hadir || mergedTtd || mergedFoto);
+    const mergedWaktu = String(incoming.waktuHadir || prev.waktuHadir || '');
+
+    const rowValues = [String(k), mergedHadir, mergedWaktu, mergedTtd, mergedFoto, ts, by];
+    if (prev.rowIndex) {
+      shRows.getRange(prev.rowIndex, 1, 1, 7).setValues([rowValues]);
+    } else {
+      shRows.appendRow(rowValues);
+    }
+  });
+
+  const shSummary = getOrCreateSheet(ABSEN_SHEET, ['updated_at', 'updated_by', 'summary_count']);
+  const totalRows = Math.max(0, shRows.getLastRow() - 1);
+  if (shSummary.getLastRow() >= 2) {
+    shSummary.getRange(2, 1, 1, 3).setValues([[ts, by, 'TOTAL_ENTRIES:' + totalRows]]);
+  } else {
+    shSummary.appendRow([ts, by, 'TOTAL_ENTRIES:' + totalRows]);
+  }
+}
+
+function readAbsensiMap() {
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const out = {};
+
+  const sh = ss.getSheetByName(ABSEN_SHEET);
+  if (sh && sh.getLastRow() >= 2) {
+    const raw = sh.getRange(2, 3).getValue();
+    if (raw && String(raw).indexOf('TOTAL_ENTRIES:') !== 0) {
+      try {
+        const legacy = JSON.parse(String(raw));
+        if (legacy && typeof legacy === 'object') {
+          Object.assign(out, legacy);
         }
       } catch (e) {}
     }
   }
-  return null;
+
+  const shRows = ss.getSheetByName(ABSEN_ROWS_SHEET);
+  if (shRows && shRows.getLastRow() >= 2) {
+    const data = shRows.getRange(2, 1, shRows.getLastRow() - 1, 5).getValues();
+    data.forEach(row => {
+      const k = String(row[0] || '').trim();
+      if (!k) return;
+      const ttd = String(row[3] || '');
+      const foto = String(row[4] || '');
+      const hadir = !!(row[1] || ttd || foto);
+      out[k] = {
+        hadir: hadir,
+        waktuHadir: String(row[2] || ''),
+        ttdDataUrl: ttd,
+        fotoDataUrl: foto
+      };
+    });
+  }
+
+  return out;
 }
 
-function getServerUsersList(ss, snapshotPayload) {
-  const prop = PropertiesService.getScriptProperties();
-  const savedPinsJson = prop.getProperty('SIMPTK_USER_PINS_JSON');
-  let pinOverrides = {};
-  if (savedPinsJson) {
-    try { pinOverrides = JSON.parse(savedPinsJson); } catch (e) {}
-  }
-
-  let users = [];
-  if (snapshotPayload && Array.isArray(snapshotPayload.users) && snapshotPayload.users.length > 0) {
-    users = snapshotPayload.users.map(u => Object.assign({}, u));
-  } else if (snapshotPayload && Array.isArray(snapshotPayload.gtk) && snapshotPayload.gtk.length > 0) {
-    users = snapshotPayload.gtk.map(g => {
-      let role = 'Guru';
-      if (g.kode === 'RM') role = 'Kepala Madrasah';
-      else if (g.kode === 'HP') role = 'Admin / Waka Kurikulum';
-      else if (g.kategori === 'Tenaga Kependidikan') role = 'Tendik';
-      return { gtkId: g.id, kode: g.kode, nama: g.nama, nip: g.nip || '', role: role, pin: '' };
-    });
-  } else {
-    users = [
-      { gtkId: 'KM-01', kode: 'RM', nama: 'RAMLINA, S.Pd.I', nip: '197406151999032003', role: 'Kepala Madrasah', pin: '' },
-      { gtkId: 'GR-08', kode: 'HP', nama: 'HIPNI, S.Pd.I', nip: '197803082007101001', role: 'Admin / Waka Kurikulum', pin: '' }
-    ];
-  }
-
-  const adminDefaultPin = prop.getProperty('DEFAULT_ADMIN_PIN') || '123456';
-  const gtkDefaultPin = prop.getProperty('DEFAULT_GTK_PIN') || '1234';
-
-  return users.map(u => {
-    const k = String(u.kode || '').trim().toUpperCase();
-    const isAdminRole = (k === 'RM' || k === 'HP' || u.role === 'Kepala Madrasah' || u.role === 'Admin / Waka Kurikulum');
-    const effectivePin = pinOverrides[k] || (u.pin && String(u.pin).trim()) || (isAdminRole ? adminDefaultPin : gtkDefaultPin);
-    return Object.assign({}, u, { pin: String(effectivePin) });
+function buildDefaultUsersFromGtk(gtkList) {
+  return (gtkList || []).map(g => {
+    let role = 'Guru';
+    if (g.id === 'KM-01' || g.kode === 'RM') role = 'Kepala Madrasah';
+    else if (g.id === 'GR-08' || g.kode === 'HP') role = 'Admin / Waka Kurikulum';
+    else if (g.kategori === 'Tenaga Kependidikan') role = 'Tendik';
+    return {
+      gtkId: g.id,
+      kode: g.kode,
+      nama: g.nama,
+      nip: g.nip || '',
+      role: role
+    };
   });
 }
 
-function stripPinsFromPayload(payload) {
-  if (!payload || typeof payload !== 'object') return payload;
-  const copy = Object.assign({}, payload);
-  if (Array.isArray(copy.users)) {
-    copy.users = copy.users.map(u => ({
-      gtkId: u.gtkId,
-      kode: u.kode,
-      nama: u.nama,
-      nip: u.nip || '',
-      role: u.role || 'Guru'
-    }));
-  }
-  return copy;
-}
-
-function verifyLoginServer(ss, rawUser, rawPin) {
-  const qUser = String(rawUser || '').trim().toUpperCase();
-  const qPin = String(rawPin || '').trim();
-  if (!qUser || !qPin) {
-    return { status: 'fail', message: 'Username/Kode/NIP dan PIN wajib diisi.' };
-  }
-  const snapshot = readSnapshotPayloadFromSheet(ss);
-  const users = getServerUsersList(ss, snapshot);
-  const matched = users.find(u =>
-    String(u.kode || '').trim().toUpperCase() === qUser ||
-    (u.nip && String(u.nip).trim() === qUser) ||
-    String(u.nama || '').trim().toUpperCase() === qUser
-  );
-  if (!matched || String(matched.pin || '').trim() !== qPin) {
-    return { status: 'fail', message: 'Username / Kode / NIP atau PIN tidak sesuai.' };
-  }
-  return {
-    status: 'ok',
-    user: {
-      gtkId: matched.gtkId,
-      kode: matched.kode,
-      nama: matched.nama,
-      nip: matched.nip || '',
-      role: matched.role || 'Guru'
-    }
-  };
-}
-
-function changePinServer(ss, kode, newPin, updatedBy) {
-  const k = String(kode || '').trim().toUpperCase();
-  const np = String(newPin || '').trim();
-  if (!k || np.length < 4) {
-    return { status: 'error', message: 'Kode akun tidak valid atau PIN kurang dari 4 karakter.' };
-  }
-  const prop = PropertiesService.getScriptProperties();
-  let pinOverrides = {};
-  try { pinOverrides = JSON.parse(prop.getProperty('SIMPTK_USER_PINS_JSON') || '{}'); } catch (e) {}
-  pinOverrides[k] = np;
-  prop.setProperty('SIMPTK_USER_PINS_JSON', JSON.stringify(pinOverrides));
-
-  const snapshot = readSnapshotPayloadFromSheet(ss);
-  if (snapshot && Array.isArray(snapshot.users)) {
-    const idx = snapshot.users.findIndex(u => String(u.kode || '').trim().toUpperCase() === k);
-    if (idx >= 0) {
-      snapshot.users[idx].pin = np;
-      writeSnapshotToSheet(ss, snapshot, updatedBy || k);
-    }
-  }
-  return { status: 'ok', kode: k };
-}
-
-function verifyLoginFromClient(user, pin) {
-  try {
-    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-    return verifyLoginServer(ss, user, pin);
-  } catch (err) {
-    return { status: 'error', message: err.toString() };
-  }
-}
-
-function changePinFromClient(kode, newPin, updatedBy) {
-  try {
-    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-    return changePinServer(ss, kode, newPin, updatedBy);
-  } catch (err) {
-    return { status: 'error', message: err.toString() };
-  }
-}
-
-function loadSimptkForClient() {
-  try {
-    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-    const payload = readSnapshotPayloadFromSheet(ss);
-    if (payload) return { status: 'ok', payload: stripPinsFromPayload(payload) };
-    return { status: 'empty' };
-  } catch (err) {
-    return { status: 'error', message: err.toString() };
-  }
-}
-
-function writeSnapshotToSheet(ss, payload, updatedBy) {
-  const nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd HH:mm:ss');
-  if (!payload || typeof payload !== 'object' || !Array.isArray(payload.gtk) || payload.gtk.length === 0) {
-    return { status: 'ignored', reason: 'Payload tidak valid atau GTK kosong' };
-  }
-  const existingSnap = readSnapshotPayloadFromSheet(ss);
-  const existingUsers = getServerUsersList(ss, existingSnap);
-  const pinByKode = {};
-  existingUsers.forEach(u => { pinByKode[String(u.kode || '').trim().toUpperCase()] = u.pin; });
-  if (Array.isArray(payload.users)) {
-    payload.users = payload.users.map(u => {
-      const k = String(u.kode || '').trim().toUpperCase();
-      const preservedPin = (u.pin && String(u.pin).trim()) ? String(u.pin).trim() : (pinByKode[k] || '');
-      return Object.assign({}, u, { pin: preservedPin });
-    });
-  }
-  let sh = ss.getSheetByName('SIMPTK_STATE_SNAPSHOT');
-  if (!sh) {
-    sh = ss.insertSheet('SIMPTK_STATE_SNAPSHOT');
-  }
-  const lastCol = sh.getLastColumn();
-  let headers = [];
-  if (lastCol >= 1) {
-    headers = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h).trim().toUpperCase());
-  }
-  if (!headers.includes('PAYLOAD_JSON')) {
-    sh.clear();
-    headers = ['UPDATED_AT', 'KODE_DB', 'TAHUN_PELAJARAN', 'SEMESTER', 'PAYLOAD_JSON', 'CHUNK_INFO'];
-    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
-  } else if (!headers.includes('CHUNK_INFO')) {
-    headers.push('CHUNK_INFO');
-    if (sh.getMaxColumns() < headers.length) {
-      sh.insertColumnsAfter(sh.getMaxColumns(), headers.length - sh.getMaxColumns());
-    }
-    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
-  }
-
-  const jsonStr = JSON.stringify(payload);
-  const chunks = [];
-  for (let i = 0; i < jsonStr.length; i += MAX_CELL_CHARS) {
-    chunks.push(jsonStr.slice(i, i + MAX_CELL_CHARS));
-  }
-  if (chunks.length === 0) chunks.push('{}');
-
-  if (sh.getMaxColumns() < headers.length) {
-    sh.insertColumnsAfter(sh.getMaxColumns(), headers.length - sh.getMaxColumns());
-  }
-
-  const kodeDbBase = (payload.meta && payload.meta.kodeDatabase) || 'MAC-MIN4BH-2027';
-  const tpVal = (payload.meta && payload.meta.tahunPelajaran) || '2026/2027';
-  const semVal = (payload.meta && payload.meta.semester) || 'Ganjil';
-
-  const rowsToWrite = chunks.map((chunkStr, idx) => {
-    const chunkLabel = `${idx + 1}/${chunks.length}`;
-    return headers.map(h => {
-      if (h === 'UPDATED_AT') return nowStr;
-      if (h === 'KODE_DB') return chunks.length > 1 ? `${kodeDbBase}#${idx + 1}` : kodeDbBase;
-      if (h === 'TAHUN_PELAJARAN') return tpVal;
-      if (h === 'SEMESTER') return semVal;
-      if (h === 'PAYLOAD_JSON') return chunkStr;
-      if (h === 'CHUNK_INFO') return chunkLabel;
-      if (h === 'UPDATED_BY') return updatedBy || 'GAS Web App';
-      return '';
-    });
-  });
-
-  const currentLastRow = sh.getLastRow();
-  const neededLastRow = 1 + rowsToWrite.length;
-  if (currentLastRow > neededLastRow) {
-    sh.getRange(neededLastRow + 1, 1, currentLastRow - neededLastRow, headers.length).clearContent();
-  }
-
-  sh.getRange(2, 1, rowsToWrite.length, headers.length).setValues(rowsToWrite);
-  SpreadsheetApp.flush();
-  return { status: 'ok', savedAt: nowStr, bytes: jsonStr.length, chunks: chunks.length };
-}
-
-function saveSimptkFromClient(payload, updatedBy) {
-  try {
-    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-    return writeSnapshotToSheet(ss, payload, updatedBy);
-  } catch (err) {
-    return { status: 'error', message: err.toString() };
-  }
+function jsonOut(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
 }

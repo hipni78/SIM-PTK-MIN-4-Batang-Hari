@@ -738,6 +738,11 @@
   }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#073d2e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SIM-PTK MIN 4">
 </head>
 <body>
 
@@ -5175,6 +5180,16 @@ window.exportSkJadwalWord = function() {
 </head>
 <body>
   <div class="Section1">${contentHtml}</div>
+
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function() {
+    navigator.serviceWorker.register('./sw.js').catch(function(err) {
+      console.log('SW registration skipped:', err);
+    });
+  });
+}
+</script>
 </body>
 </html>`;
 

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#04291f"/>
+  <polygon points="256,42 468,196 387,448 125,448 44,196" fill="#064e3b" stroke="#fbbf24" stroke-width="18"/>
+  <polygon points="256,92 274,142 328,142 284,172 300,222 256,192 212,222 228,172 184,142 238,142" fill="#fbbf24"/>
+  <path d="M150,248 Q256,214 362,248 L350,340 Q256,306 162,340 Z" fill="#ffffff" stroke="#fbbf24" stroke-width="6"/>
+  <line x1="256" y1="232" x2="256" y2="322" stroke="#064e3b" stroke-width="8"/>
+  <rect x="112" y="382" width="288" height="46" rx="23" fill="#fbbf24"/>
+  <text x="256" y="413" text-anchor="middle" font-size="28" font-weight="800" fill="#04291f" font-family="sans-serif">SIM-PTK MIN 4</text>
+</svg>
