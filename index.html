@@ -1604,7 +1604,8 @@
                   <option value="BUKTI">Ada TTD / Foto Bukti</option>
                 </select>
                 <input type="text" id="cekAbsenSearchInput" class="form-control" style="width:195px;padding:7px 11px;" placeholder="Cari nama / kode / ruang..." oninput="renderCekAbsenPengawas()">
-                <button type="button" class="btn btn-sm" onclick="syncFromCloud(true); setTimeout(renderCekAbsenPengawas, 500);">🔄 Tarik Data Terbaru</button>
+                <button type="button" class="btn btn-sm" onclick="pullAbsensiPengawasOnly()">🔄 Tarik Absen dari Cloud</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="pushAbsensiPengawasOnly()">☁️ Kirim Absen ke Cloud</button>
                 <button type="button" class="btn btn-gold btn-sm" onclick="quickPrintAsesmenDoc('daftar_hadir_pengawas')">🖨️ Cetak Daftar Hadir</button>
               </div>
             </div>
@@ -8563,6 +8564,67 @@ window.renderCekAbsenPengawas = function() {
   }).join('');
 };
 
+window.pushAbsensiPengawasOnly = async function() {
+  ensureAsesmenState();
+  const absMap = ensureAbsenPengawasStore();
+  const count = Object.keys(absMap).length;
+  const url = (appState && appState.meta && appState.meta.gasUrl) ? appState.meta.gasUrl : '';
+  if (!url) {
+    alert('URL Google Apps Script belum diatur.');
+    return;
+  }
+  setSyncBadge('Mengirim Absen Pengawas ke Cloud...', true);
+  try {
+    await fetch(url, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'save_absen_pengawas',
+        updatedBy: currentUser ? currentUser.nama : 'SIM-PTK Web',
+        absensiPengawas: absMap
+      })
+    });
+    await pushToCloud();
+    alert(`Terkirim! ${count} data absensi pengawas di perangkat ini telah dikirim ke Google Sheets.`);
+  } catch (err) {
+    setSyncBadge('Gagal Kirim Absen ke Cloud', true);
+    alert('Gagal mengirim absensi ke cloud: ' + (err && err.message ? err.message : String(err)));
+  }
+};
+
+window.pullAbsensiPengawasOnly = async function() {
+  const url = (appState && appState.meta && appState.meta.gasUrl) ? appState.meta.gasUrl : '';
+  if (!url) {
+    renderCekAbsenPengawas();
+    return;
+  }
+  setSyncBadge('Menarik Absen Pengawas dari Cloud...', true);
+  try {
+    const res = await fetch(`${url}?action=get_absen_pengawas&t=${Date.now()}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.status === 'ok' && data.absensiPengawas && typeof data.absensiPengawas === 'object') {
+        const store = ensureAbsenPengawasStore();
+        Object.keys(data.absensiPengawas).forEach(k => {
+          const p = store[k] || {};
+          const c = data.absensiPengawas[k] || {};
+          store[k] = {
+            hadir: !!(c.hadir || p.hadir || c.ttdDataUrl || p.ttdDataUrl || c.fotoDataUrl || p.fotoDataUrl),
+            ttdDataUrl: c.ttdDataUrl || p.ttdDataUrl || '',
+            fotoDataUrl: c.fotoDataUrl || p.fotoDataUrl || '',
+            waktuHadir: c.waktuHadir || p.waktuHadir || ''
+          };
+        });
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      }
+    }
+  } catch (e) {}
+  await syncFromCloud(false);
+  renderCekAbsenPengawas();
+};
+
+
 
 window.togglePengawasHadirCheck = function(absKey, checked) {
   const store = ensureAbsenPengawasStore();
@@ -8736,9 +8798,11 @@ window.captureAbsenCameraPhoto = function() {
   const canvas = document.getElementById('absenPhotoCanvas');
   const prevImg = document.getElementById('absenCameraPreview');
   if (!vid || !canvas || vid.style.display === 'none') return;
+  canvas.width = 320;
+  canvas.height = 240;
   const ctx = canvas.getContext('2d');
   ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
-  _absenTempPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+  _absenTempPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.55);
   if (prevImg) {
     prevImg.src = _absenTempPhotoDataUrl;
     prevImg.style.display = 'block';
@@ -8760,7 +8824,26 @@ window.handleAbsenPhotoFile = function(event) {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = function(e) {
-    _absenTempPhotoDataUrl = String(e.target.result || '');
+    const rawDataUrl = String(e.target.result || '');
+    const tmpImg = new Image();
+    tmpImg.onload = function() {
+      const cnv = document.getElementById('absenPhotoCanvas');
+      if (cnv) {
+        cnv.width = 320;
+        cnv.height = 240;
+        const c2 = cnv.getContext('2d');
+        c2.drawImage(tmpImg, 0, 0, 320, 240);
+        _absenTempPhotoDataUrl = cnv.toDataURL('image/jpeg', 0.55);
+      } else {
+        _absenTempPhotoDataUrl = rawDataUrl;
+      }
+      const prevImg = document.getElementById('absenCameraPreview');
+      if (prevImg && _absenTempPhotoDataUrl) {
+        prevImg.src = _absenTempPhotoDataUrl;
+      }
+    };
+    tmpImg.src = rawDataUrl;
+    _absenTempPhotoDataUrl = rawDataUrl;
     const prevImg = document.getElementById('absenCameraPreview');
     const vid = document.getElementById('absenCameraVideo');
     const ph = document.getElementById('absenCameraPlaceholder');
