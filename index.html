@@ -2284,11 +2284,8 @@ window.handleLoginSubmit = function() {
 
   function finishLoginOk(userObj) {
     const modeSel = (document.getElementById('loginRoleModeSelect')?.value) || 'default';
-    window._forcePengawasMode = (modeSel === 'pengawas');
     if (modeSel === 'pengawas' && userObj) {
       userObj = { ...userObj, role: 'Pengawas Ujian', baseRole: userObj.role || 'Guru' };
-    } else if (modeSel !== 'pengawas') {
-      window._forcePengawasMode = false;
     }
     resetBtn();
     if (errBox) {
@@ -2474,9 +2471,6 @@ function initApp() {
 }
 
   function loginSuccess(user) {
-  if (window._forcePengawasMode && user) {
-    user = { ...user, role: 'Pengawas Ujian', baseRole: user.baseRole || user.role || 'Guru' };
-  }
   currentUser = user;
   window.currentUser = user;
   recordLoginActivity(user);
@@ -2491,14 +2485,6 @@ function initApp() {
   const isAdmin = (user.role === 'Kepala Madrasah' || user.role === 'Admin / Waka Kurikulum');
   document.querySelectorAll('.admin-only').forEach(el => { el.style.display = isAdmin ? '' : 'none'; });
   safeCall(renderAll);
-  if (user && user.role === 'Pengawas Ujian') {
-    if (typeof switchTab === 'function') switchTab('tab-asesmen');
-    if (typeof switchAsesmenSub === 'function') switchAsesmenSub('asub-jadwal-pengawas');
-    if (typeof renderJadwalPengawasIndividu === 'function') safeCall(renderJadwalPengawasIndividu);
-    if (window.innerWidth <= 991 && typeof window.toggleMobileSidebar === 'function') {
-      toggleMobileSidebar(false);
-    }
-  }
   if (typeof applyRolePermissions === 'function') safeCall(applyRolePermissions);
   if (typeof syncPengawasSectionVisibility === 'function') syncPengawasSectionVisibility();
 }
@@ -8982,14 +8968,12 @@ window.addEventListener('load', function(){ try { if (typeof populateLoginDropdo
 function isAdminUser() {
   const u = window.currentUser || currentUser;
   if (!u) return false;
-  if (window._forcePengawasMode || u.role === 'Pengawas Ujian') return false;
   return u.role === 'Kepala Madrasah' || u.role === 'Admin / Waka Kurikulum';
 }
 
 function isPengawasExamUser() {
   const u = window.currentUser || currentUser;
   if (!u) return false;
-  if (window._forcePengawasMode) return true;
   return u.role === 'Pengawas Ujian';
 }
 
