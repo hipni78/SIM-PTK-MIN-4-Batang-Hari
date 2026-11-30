@@ -3086,7 +3086,7 @@ window.setRunningExamDay = function(hari) {
 
 window.renderJadwalPengawasHarianBerjalan = function() {
   ensureAsesmenState();
-  const hari = getRunningExamDay();
+  const hariFilter = window._lampiranHariFilter || 'ALL';
   const dayDateMap = {
     Senin: 'Senin, 30 Nop 2026',
     Selasa: 'Selasa, 01 Des 2026',
@@ -3099,43 +3099,65 @@ window.renderJadwalPengawasHarianBerjalan = function() {
     sesi2: { label: 'Sesi 2', pukul: '08.30 - 09.30' },
     sesi3: { label: 'Sesi 3', pukul: '10.00 - 11.00' }
   };
-  const sesiList = hari === 'Jumat' ? ['sesi1', 'sesi2'] : ['sesi1', 'sesi2', 'sesi3'];
-  const dayRows = (appState.asesmen2026.pengawasRuang || []).filter(r => r.hari === hari);
+  const daysAll = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+  const activeDays = hariFilter === 'ALL' ? daysAll : [hariFilter];
   const absStore = ensureAbsenPengawasStore();
 
+  const jadwalMapelList = (appState.asesmen2026.jadwalUjian || []).filter(j =>
+    hariFilter === 'ALL' || j.hari === hariFilter
+  );
+
+  const mapelRowsHtml = jadwalMapelList.length > 0
+    ? jadwalMapelList.map((j, idx) => `
+        <tr>
+          <td style="text-align:center;">${idx + 1}</td>
+          <td><strong>${dayDateMap[j.hari] || (j.hari + ', ' + (j.tanggal || ''))}</strong></td>
+          <td><span class="badge badge-info">${j.sesi || '-'}</span></td>
+          <td>${j.pukul || '-'}</td>
+          <td><strong>${j.mapel || '-'}</strong></td>
+          <td>${j.tingkat || 'Semua Kelas (1-6)'}</td>
+        </tr>
+      `).join('')
+    : `<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:10px;">Belum ada jadwal mata pelajaran asesmen.</td></tr>`;
+
   const items = [];
-  sesiList.forEach(sKey => {
-    const sInfo = getAsesmenSessionInfo(hari, sKey);
-    if (!sInfo || !sInfo.hasMapel) return;
-    dayRows.forEach(r => {
-      if (!sInfo.activeKelas.has(r.kelas)) return;
-      const g = r[sKey] ? getGtkById(r[sKey]) : null;
-      const jmlSiswa = (appState.siswa || []).filter(s => s.kelas === r.kelas).length;
-      const absKey = `${hari}__${sKey}__${r.kelas}`;
-      const rec = absStore[absKey] || {};
-      items.push({
-        sesi: sesiMeta[sKey].label,
-        pukul: sesiMeta[sKey].pukul,
-        ruang: r.ruang,
-        kelas: r.kelas,
-        jmlSiswa,
-        mapel: sInfo.labelText,
-        kode: g ? g.kode : '-',
-        nama: g ? g.nama : '-',
-        hadir: !!rec.hadir
+  activeDays.forEach(d => {
+    const sesiList = d === 'Jumat' ? ['sesi1', 'sesi2'] : ['sesi1', 'sesi2', 'sesi3'];
+    const dayRows = (appState.asesmen2026.pengawasRuang || []).filter(r => r.hari === d);
+    sesiList.forEach(sKey => {
+      const sInfo = getAsesmenSessionInfo(d, sKey);
+      if (!sInfo || !sInfo.hasMapel) return;
+      dayRows.forEach(r => {
+        if (!sInfo.activeKelas.has(r.kelas)) return;
+        const g = r[sKey] ? getGtkById(r[sKey]) : null;
+        const jmlSiswa = (appState.siswa || []).filter(s => s.kelas === r.kelas).length;
+        const absKey = `${d}__${sKey}__${r.kelas}`;
+        const rec = absStore[absKey] || {};
+        items.push({
+          hari: d,
+          hariTanggal: dayDateMap[d] || d,
+          sesi: sesiMeta[sKey].label,
+          pukul: sesiMeta[sKey].pukul,
+          ruang: r.ruang,
+          kelas: r.kelas,
+          jmlSiswa,
+          mapel: sInfo.labelText,
+          kode: g ? g.kode : '-',
+          nama: g ? g.nama : '-',
+          hadir: !!rec.hadir
+        });
       });
     });
   });
 
-  const daysAll = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
-  const dayOptsHtml = daysAll.map(d =>
-    `<option value="${d}" ${d === hari ? 'selected' : ''}>${dayDateMap[d]}</option>`
-  ).join('');
+  const dayOptsHtml = `<option value="ALL" ${hariFilter === 'ALL' ? 'selected' : ''}>Semua Hari (Senin, 30 Nop – Jumat, 04 Des 2026)</option>` +
+    daysAll.map(d => `<option value="${d}" ${d === hariFilter ? 'selected' : ''}>${dayDateMap[d]}</option>`).join('');
 
-  const rowsHtml = items.length > 0
+  const pengawasRowsHtml = items.length > 0
     ? items.map((it, idx) => `
         <tr>
           <td style="text-align:center;">${idx + 1}</td>
+          <td><strong>${it.hariTanggal}</strong></td>
           <td><strong>${it.sesi}</strong><br><span style="font-size:0.72rem;color:var(--text-muted);">${it.pukul}</span></td>
           <td><strong>${it.ruang}</strong></td>
           <td style="text-align:center;"><span class="badge badge-info">Kelas ${it.kelas}</span></td>
@@ -3145,27 +3167,48 @@ window.renderJadwalPengawasHarianBerjalan = function() {
           <td style="text-align:center;">${it.hadir ? '<span class="badge badge-ok">Hadir</span>' : '<span class="badge badge-warn">Belum</span>'}</td>
         </tr>
       `).join('')
-    : `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:12px;">Tidak ada jadwal pengawas aktif pada ${dayDateMap[hari] || hari}.</td></tr>`;
+    : `<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:12px;">Tidak ada jadwal pengawas aktif pada pilihan hari ini.</td></tr>`;
 
   const cardHtml = `
     <div style="background:#f8fcfa;border:1.5px solid var(--emerald-600);border-radius:14px;padding:12px 14px;">
       <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
         <div>
-          <div style="font-weight:800;color:var(--emerald-900);font-size:0.92rem;">📅 Semua Jadwal Pengawas Harian — ${dayDateMap[hari] || hari}</div>
-          <div style="font-size:0.74rem;color:var(--text-muted);">Menampilkan ${items.length} penugasan ruang/sesi pada hari berjalan (Ketua Panitia, Sekretaris, Wakakur &amp; Kepala Madrasah)</div>
+          <div style="font-weight:800;color:var(--emerald-900);font-size:0.94rem;">📎 Lampiran Semua Jadwal Asesmen Harian (Kepala Madrasah, Wakakur, Ketua Panitia &amp; Sekretaris)</div>
+          <div style="font-size:0.74rem;color:var(--text-muted);">${jadwalMapelList.length} Sesi Mata Pelajaran Harian • ${items.length} Penugasan Pengawas Ruang &amp; Sesi</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <select id="runningExamDaySelect" class="form-control" style="width:205px;padding:6px 10px;font-weight:700;" onchange="setRunningExamDay(this.value)">
+          <select id="runningExamDaySelect" class="form-control" style="width:275px;padding:6px 10px;font-weight:700;" onchange="window._lampiranHariFilter=this.value; setRunningExamDay(this.value);">
             ${dayOptsHtml}
           </select>
+          <button type="button" class="btn btn-sm" onclick="quickPrintAsesmenDoc('jadwal_asesmen')">🖨️ Cetak Jadwal Harian</button>
           <button type="button" class="btn btn-gold btn-sm" onclick="quickPrintAsesmenDoc('jadwal_pengawas')">🖨️ Cetak Jadwal Pengawas</button>
         </div>
       </div>
+
+      <div style="font-weight:800;color:var(--emerald-900);font-size:0.84rem;margin:8px 0 6px;">A. Jadwal Mata Pelajaran Asesmen Harian</div>
+      <div class="table-wrap" style="margin-bottom:14px;">
+        <table style="background:#fff;">
+          <thead>
+            <tr>
+              <th>No</th>
+              <th>Hari / Tanggal</th>
+              <th>Sesi</th>
+              <th>Pukul (WIB)</th>
+              <th>Mata Pelajaran</th>
+              <th>Sasaran Kelas</th>
+            </tr>
+          </thead>
+          <tbody>${mapelRowsHtml}</tbody>
+        </table>
+      </div>
+
+      <div style="font-weight:800;color:var(--emerald-900);font-size:0.84rem;margin:8px 0 6px;">B. Jadwal Pengawas Ruang &amp; Sesi Harian</div>
       <div class="table-wrap">
         <table style="background:#fff;">
           <thead>
             <tr>
               <th>No</th>
+              <th>Hari / Tanggal</th>
               <th>Sesi &amp; Pukul</th>
               <th>Ruang</th>
               <th>Kelas</th>
@@ -3175,7 +3218,7 @@ window.renderJadwalPengawasHarianBerjalan = function() {
               <th>Absensi</th>
             </tr>
           </thead>
-          <tbody>${rowsHtml}</tbody>
+          <tbody>${pengawasRowsHtml}</tbody>
         </table>
       </div>
     </div>
