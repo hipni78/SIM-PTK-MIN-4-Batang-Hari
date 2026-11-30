@@ -2663,18 +2663,47 @@ window.syncFromCloud = async function(manualAlert) {
   }
 
   try {
-    setSyncBadge('Memuat dari Google Sheets...', true);
+    if (manualAlert) setSyncBadge('Memuat dari Google Sheets...', true);
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const fetchTimeout = controller ? setTimeout(() => controller.abort(), 5500) : null;
-    const res = await fetch(`${url}?action=load_simptk`, controller ? { signal: controller.signal } : {});
+    const res = await fetch(`${url}?action=load_simptk&t=${Date.now()}`, controller ? { signal: controller.signal } : {});
     if (fetchTimeout) clearTimeout(fetchTimeout);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
+
+    try {
+      const absRes = await fetch(`${url}?action=get_absen_pengawas&t=${Date.now()}`, controller ? { signal: controller.signal } : {});
+      if (absRes && absRes.ok) {
+        const absData = await absRes.json();
+        if (absData && absData.status === 'ok' && absData.absensiPengawas && typeof absData.absensiPengawas === 'object') {
+          if (!data.payload) data.payload = {};
+          if (!data.payload.asesmen2026) data.payload.asesmen2026 = {};
+          data.payload.asesmen2026.absensiPengawas = {
+            ...((data.payload.asesmen2026 && data.payload.asesmen2026.absensiPengawas) || {}),
+            ...absData.absensiPengawas
+          };
+        }
+      }
+    } catch (absErr) {}
+
     finishOnce(() => applyLoadedCloudPayload(data, manualAlert));
   } catch (e) {
     finishOnce(() => setSyncBadge('Mode Lokal Aktif', false));
   }
 };
+
+(function startAutoCloudSyncLoop() {
+  if (window._simptkAutoSyncTimer) clearInterval(window._simptkAutoSyncTimer);
+  window._simptkAutoSyncTimer = setInterval(() => {
+    const appEl = document.getElementById('appWorkspace');
+    const isVisible = appEl && getComputedStyle(appEl).display !== 'none';
+    if (!isVisible) return;
+    if (saveTimer) return;
+    if (typeof window.syncFromCloud === 'function') {
+      window.syncFromCloud(false);
+    }
+  }, 25000);
+})();
 
 window.saveGasUrlAndSync = function() {
   const newUrl = (document.getElementById('gasUrlInput')?.value || '').trim();
