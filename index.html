@@ -5191,14 +5191,25 @@ if ('serviceWorker' in navigator) {
 }
 
 
-  const blob = new Blob(['\ufeff', wordHtml], { type: 'application/msword;charset=utf-8' });
+window.downloadWordDocument = function(wordHtml, baseName = 'Dokumen_SIM_PTK') {
+  const htmlContent =
+    '<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
+    'xmlns:w="urn:schemas-microsoft-com:office:word" ' +
+    'xmlns="http://www.w3.org/TR/REC-html40">' +
+    '<head><meta charset="utf-8"><title>' + baseName + '</title></head>' +
+    '<body><div class="Section1">' + wordHtml + '</div></body></html>';
+  const blob = new Blob(['\ufeff', htmlContent], { type: 'application/msword;charset=utf-8' });
   if (typeof triggerFileDownload === 'function') {
     triggerFileDownload(blob, baseName + '.doc');
   } else {
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = baseName + '.doc';
+    document.body.appendChild(a);
     a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 };
 
