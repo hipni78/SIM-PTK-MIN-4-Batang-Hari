@@ -1609,6 +1609,25 @@
               </div>
             </div>
             <div id="cekAbsenSummaryCards" class="kpi-grid" style="margin-bottom:14px;"></div>
+            <div style="margin-bottom:16px;padding:12px 14px;background:#f8fcfa;border:1.5px solid var(--border-soft);border-radius:14px;">
+              <div style="font-weight:800;color:var(--emerald-900);font-size:0.9rem;margin-bottom:8px;">📊 Rekap Kehadiran Per Pengawas (Keseluruhan Sesi)</div>
+              <div class="table-wrap">
+                <table style="background:#fff;">
+                  <thead>
+                    <tr>
+                      <th>No</th>
+                      <th>Kode</th>
+                      <th>Nama Pengawas</th>
+                      <th>Total Sesi</th>
+                      <th>Hadir</th>
+                      <th>Belum</th>
+                      <th>Bukti TTD / Foto</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rekapAbsenPerPengawasBody"></tbody>
+                </table>
+              </div>
+            </div>
             <div class="table-wrap">
               <table>
                 <thead>
@@ -2553,9 +2572,27 @@ async function pushToCloud() {
 function applyLoadedCloudPayload(data, manualAlert) {
   const loginStat = document.getElementById('loginCloudStatus');
   if (data && data.status === 'ok' && data.payload && Array.isArray(data.payload.gtk) && data.payload.gtk.length >= 10) {
+    const prevAbs = (appState && appState.asesmen2026 && appState.asesmen2026.absensiPengawas && typeof appState.asesmen2026.absensiPengawas === 'object')
+      ? appState.asesmen2026.absensiPengawas
+      : {};
     appState = data.payload;
     ensureStateIntegrity();
     ensureUsersExist();
+    const cloudAbs = (appState.asesmen2026 && appState.asesmen2026.absensiPengawas && typeof appState.asesmen2026.absensiPengawas === 'object')
+      ? appState.asesmen2026.absensiPengawas
+      : {};
+    const mergedAbs = { ...prevAbs };
+    Object.keys(cloudAbs).forEach(k => {
+      const p = prevAbs[k] || {};
+      const c = cloudAbs[k] || {};
+      mergedAbs[k] = {
+        hadir: !!(c.hadir || p.hadir || c.ttdDataUrl || p.ttdDataUrl || c.fotoDataUrl || p.fotoDataUrl),
+        ttdDataUrl: c.ttdDataUrl || p.ttdDataUrl || '',
+        fotoDataUrl: c.fotoDataUrl || p.fotoDataUrl || '',
+        waktuHadir: c.waktuHadir || p.waktuHadir || ''
+      };
+    });
+    appState.asesmen2026.absensiPengawas = mergedAbs;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
     populateLoginDropdown();
     renderAll();
@@ -5103,6 +5140,40 @@ window.renderLoginHistory = function() {
   const sumEl = document.getElementById('loginHistorySummary');
   if (!body) return;
   const list = ensureLoginHistoryArray();
+  const rekapBody = document.getElementById('rekapAbsenPerPengawasBody');
+  if (rekapBody) {
+    const byGtk = {};
+    allEntries.forEach(e => {
+      if (!e.gtkId || e.kode === '-') return;
+      if (!byGtk[e.gtkId]) {
+        byGtk[e.gtkId] = { kode: e.kode, nama: e.nama, total: 0, hadir: 0, bukti: 0 };
+      }
+      byGtk[e.gtkId].total += 1;
+      if (e.rec.hadir) byGtk[e.gtkId].hadir += 1;
+      if (e.rec.ttdDataUrl || e.rec.fotoDataUrl) byGtk[e.gtkId].bukti += 1;
+    });
+    const rekapList = Object.values(byGtk).sort((a, b) => a.kode.localeCompare(b.kode));
+    rekapBody.innerHTML = rekapList.length > 0
+      ? rekapList.map((r, i) => {
+          const belum = Math.max(0, r.total - r.hadir);
+          const statusHadir = r.hadir === r.total && r.total > 0
+            ? `<span class="badge badge-ok">${r.hadir} / ${r.total} Hadir</span>`
+            : `<span class="badge ${r.hadir > 0 ? 'badge-gold' : 'badge-warn'}">${r.hadir} / ${r.total} Hadir</span>`;
+          return `
+            <tr>
+              <td style="text-align:center;">${i + 1}</td>
+              <td><span class="badge badge-gold">${r.kode}</span></td>
+              <td><strong>${r.nama}</strong></td>
+              <td style="text-align:center;">${r.total}</td>
+              <td style="text-align:center;">${statusHadir}</td>
+              <td style="text-align:center;">${belum}</td>
+              <td style="text-align:center;">${r.bukti > 0 ? `<span class="badge badge-ok">${r.bukti} Bukti</span>` : '<span style="color:var(--text-muted);font-size:0.74rem;">-</span>'}</td>
+            </tr>
+          `;
+        }).join('')
+      : `<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:10px;">Belum ada rekap pengawas.</td></tr>`;
+  }
+
   if (sumEl) {
     sumEl.textContent = `Total tercatat: ${list.length} aktivitas login (otomatis menyimpan Hari, Tanggal & Jam)`;
   }
