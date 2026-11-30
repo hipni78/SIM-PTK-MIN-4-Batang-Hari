@@ -979,6 +979,7 @@
           </div>
           <div class="rombel-grid" id="dashboardWaliGrid"></div>
         </div>
+        <div id="dashboardHarianPengawasBox" style="margin-top:14px;"></div>
         <div class="card">
           <div class="card-header">
             <div class="card-title">Rekapitulasi Beban Kerja GTK (Tatap Muka vs Ekuivalensi KMA)</div>
@@ -1406,6 +1407,7 @@
               <div style="font-weight:800;font-size:0.8rem;color:var(--emerald-900);margin-bottom:8px;">KETERANGAN KODE GURU PENGAWAS RUANG:</div>
               <div id="asesmenPengawasLegendGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px;font-size:0.75rem;"></div>
             </div>
+            <div id="jadwalPengawasHarianBerjalanBox" style="margin-bottom:16px;"></div>
             <div style="border-top:1.5px solid var(--border-soft);padding-top:14px;">
               <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
                 <div style="font-weight:800;color:var(--emerald-900);font-size:0.92rem;">Edit Manual Pengawas Per Hari & Per Sesi:</div>
@@ -2778,6 +2780,7 @@ function renderAll() {
   safeCall(renderPengaturanGuruJadwal);
   safeCall(onNilaiPeranModeChange);
   safeCall(renderAsesmenDashboard);
+  safeCall(renderJadwalPengawasHarianBerjalan);
   safeCall(renderCekAbsenPengawas);
   safeCall(renderRbacUsers);
   safeCall(renderLoginHistory);
@@ -2940,6 +2943,162 @@ function populateSelectOptions() {
     filterGmKelas.value = cur;
   }
 }
+
+
+function getRunningExamDay() {
+  if (window._runningExamHari) return window._runningExamHari;
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const iso = `${y}-${m}-${d}`;
+  const dateMap = {
+    '2026-11-30': 'Senin',
+    '2026-12-01': 'Selasa',
+    '2026-12-02': 'Rabu',
+    '2026-12-03': 'Kamis',
+    '2026-12-04': 'Jumat'
+  };
+  if (dateMap[iso]) return dateMap[iso];
+  const selFilter = document.getElementById('pengawasHariFilter')?.value;
+  return selFilter || 'Senin';
+}
+
+function isPimpinanPanitiaOrWakaUser() {
+  const u = window.currentUser || currentUser;
+  if (!u) return false;
+  if (u.role === 'Kepala Madrasah' || u.role === 'Admin / Waka Kurikulum' || u.kode === 'RM' || u.kode === 'HP') {
+    return true;
+  }
+  const cfg = (appState && appState.asesmen2026 && appState.asesmen2026.config) || {};
+  const panitiaList = (appState && appState.asesmen2026 && appState.asesmen2026.panitia) || [];
+  if (u.gtkId && (u.gtkId === cfg.ketuaPanitiaId || u.gtkId === cfg.sekretarisPanitiaId)) {
+    return true;
+  }
+  return panitiaList.some(p => {
+    if (!p || p.gtkId !== u.gtkId) return false;
+    const jab = String(p.jabatan || '').toLowerCase();
+    return jab.includes('ketua') || jab.includes('sekretaris') || jab.includes('kurikulum') || jab.includes('kepala');
+  });
+}
+
+window.setRunningExamDay = function(hari) {
+  window._runningExamHari = hari;
+  const pf = document.getElementById('pengawasHariFilter');
+  if (pf && hari) pf.value = hari;
+  renderJadwalPengawasHarianBerjalan();
+};
+
+window.renderJadwalPengawasHarianBerjalan = function() {
+  ensureAsesmenState();
+  const hari = getRunningExamDay();
+  const dayDateMap = {
+    Senin: 'Senin, 30 Nop 2026',
+    Selasa: 'Selasa, 01 Des 2026',
+    Rabu: 'Rabu, 02 Des 2026',
+    Kamis: 'Kamis, 03 Des 2026',
+    Jumat: 'Jumat, 04 Des 2026'
+  };
+  const sesiMeta = {
+    sesi1: { label: 'Sesi 1', pukul: '07.30 - 08.30' },
+    sesi2: { label: 'Sesi 2', pukul: '08.30 - 09.30' },
+    sesi3: { label: 'Sesi 3', pukul: '10.00 - 11.00' }
+  };
+  const sesiList = hari === 'Jumat' ? ['sesi1', 'sesi2'] : ['sesi1', 'sesi2', 'sesi3'];
+  const dayRows = (appState.asesmen2026.pengawasRuang || []).filter(r => r.hari === hari);
+  const absStore = ensureAbsenPengawasStore();
+
+  const items = [];
+  sesiList.forEach(sKey => {
+    const sInfo = getAsesmenSessionInfo(hari, sKey);
+    if (!sInfo || !sInfo.hasMapel) return;
+    dayRows.forEach(r => {
+      if (!sInfo.activeKelas.has(r.kelas)) return;
+      const g = r[sKey] ? getGtkById(r[sKey]) : null;
+      const jmlSiswa = (appState.siswa || []).filter(s => s.kelas === r.kelas).length;
+      const absKey = `${hari}__${sKey}__${r.kelas}`;
+      const rec = absStore[absKey] || {};
+      items.push({
+        sesi: sesiMeta[sKey].label,
+        pukul: sesiMeta[sKey].pukul,
+        ruang: r.ruang,
+        kelas: r.kelas,
+        jmlSiswa,
+        mapel: sInfo.labelText,
+        kode: g ? g.kode : '-',
+        nama: g ? g.nama : '-',
+        hadir: !!rec.hadir
+      });
+    });
+  });
+
+  const daysAll = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+  const dayOptsHtml = daysAll.map(d =>
+    `<option value="${d}" ${d === hari ? 'selected' : ''}>${dayDateMap[d]}</option>`
+  ).join('');
+
+  const rowsHtml = items.length > 0
+    ? items.map((it, idx) => `
+        <tr>
+          <td style="text-align:center;">${idx + 1}</td>
+          <td><strong>${it.sesi}</strong><br><span style="font-size:0.72rem;color:var(--text-muted);">${it.pukul}</span></td>
+          <td><strong>${it.ruang}</strong></td>
+          <td style="text-align:center;"><span class="badge badge-info">Kelas ${it.kelas}</span></td>
+          <td style="text-align:center;">${it.jmlSiswa}</td>
+          <td>${it.mapel}</td>
+          <td><span class="badge badge-gold">${it.kode}</span> <strong>${it.nama}</strong></td>
+          <td style="text-align:center;">${it.hadir ? '<span class="badge badge-ok">Hadir</span>' : '<span class="badge badge-warn">Belum</span>'}</td>
+        </tr>
+      `).join('')
+    : `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:12px;">Tidak ada jadwal pengawas aktif pada ${dayDateMap[hari] || hari}.</td></tr>`;
+
+  const cardHtml = `
+    <div style="background:#f8fcfa;border:1.5px solid var(--emerald-600);border-radius:14px;padding:12px 14px;">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+        <div>
+          <div style="font-weight:800;color:var(--emerald-900);font-size:0.92rem;">📅 Semua Jadwal Pengawas Harian — ${dayDateMap[hari] || hari}</div>
+          <div style="font-size:0.74rem;color:var(--text-muted);">Menampilkan ${items.length} penugasan ruang/sesi pada hari berjalan (Ketua Panitia, Sekretaris, Wakakur &amp; Kepala Madrasah)</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <select id="runningExamDaySelect" class="form-control" style="width:205px;padding:6px 10px;font-weight:700;" onchange="setRunningExamDay(this.value)">
+            ${dayOptsHtml}
+          </select>
+          <button type="button" class="btn btn-gold btn-sm" onclick="quickPrintAsesmenDoc('jadwal_pengawas')">🖨️ Cetak Jadwal Pengawas</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table style="background:#fff;">
+          <thead>
+            <tr>
+              <th>No</th>
+              <th>Sesi &amp; Pukul</th>
+              <th>Ruang</th>
+              <th>Kelas</th>
+              <th>Siswa</th>
+              <th>Mata Pelajaran</th>
+              <th>Pengawas</th>
+              <th>Absensi</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  const showForUser = isPimpinanPanitiaOrWakaUser() || isAdminUser();
+  const jpBox = document.getElementById('jadwalPengawasHarianBerjalanBox');
+  if (jpBox) {
+    jpBox.style.display = showForUser ? 'block' : 'none';
+    if (showForUser) jpBox.innerHTML = cardHtml;
+  }
+
+  const dashBox = document.getElementById('dashboardHarianPengawasBox');
+  if (dashBox) {
+    dashBox.style.display = showForUser ? 'block' : 'none';
+    if (showForUser) dashBox.innerHTML = cardHtml;
+  }
+};
 
 function renderDashboard() {
   const totalGuru = appState.gtk.filter(g => g.kategori !== 'Tenaga Kependidikan').length;
@@ -5879,6 +6038,7 @@ function renderAsesmenPengawas() {
   ensureAsesmenState();
   renderAsesmenPengawasGabunganMatrix();
   renderJadwalPengawasIndividu();
+  if (typeof renderJadwalPengawasHarianBerjalan === 'function') renderJadwalPengawasHarianBerjalan();
   const hari = document.getElementById('pengawasHariFilter')?.value || 'Senin';
   const rows = appState.asesmen2026.pengawasRuang.filter(x => x.hari === hari);
   const eligible = appState.gtk.filter(g => g.kode !== 'RM' && g.kategori !== 'Tenaga Kependidikan');
@@ -6192,7 +6352,8 @@ window.renderJadwalPengawasIndividu = function() {
                     <td><strong>${d.ruang}</strong> (${d.kelas})</td>
                     <td>
                       <label style="display:inline-flex;align-items:center;gap:6px;font-weight:700;cursor:pointer;">
-                        <input type="checkbox" ${rec.hadir ? 'checked' : ''} onchange="togglePengawasHadirCheck('${absKey}', this.checked); renderJadwalPengawasIndividu();">
+                        <input type="checkbox" ${rec.hadir ? 'checked' : ''} onchange="togglePengawasHadirCheck('${absKey}', this.checked); renderJadwalPengawasIndividu();
+  if (typeof renderJadwalPengawasHarianBerjalan === 'function') renderJadwalPengawasHarianBerjalan();">
                         <span>${rec.hadir ? 'Hadir' : 'Belum Hadir'}</span>
                       </label>
                     </td>
@@ -8786,6 +8947,7 @@ function applyRolePermissions() {
     if (isPengawasMode && u && u.gtkId) {
       if (!Array.from(pSel.options).some(o => o.value === u.gtkId) && typeof renderJadwalPengawasIndividu === 'function') {
         renderJadwalPengawasIndividu();
+  if (typeof renderJadwalPengawasHarianBerjalan === 'function') renderJadwalPengawasHarianBerjalan();
       }
       if (Array.from(pSel.options).some(o => o.value === u.gtkId)) {
         pSel.value = u.gtkId;
