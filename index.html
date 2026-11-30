@@ -8907,11 +8907,11 @@ window.captureAbsenCameraPhoto = function() {
   const canvas = document.getElementById('absenPhotoCanvas');
   const prevImg = document.getElementById('absenCameraPreview');
   if (!vid || !canvas || vid.style.display === 'none') return;
-  canvas.width = 320;
-  canvas.height = 240;
+  canvas.width = 240;
+  canvas.height = 180;
   const ctx = canvas.getContext('2d');
   ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
-  _absenTempPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.55);
+  _absenTempPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.45);
   if (prevImg) {
     prevImg.src = _absenTempPhotoDataUrl;
     prevImg.style.display = 'block';
@@ -8938,11 +8938,11 @@ window.handleAbsenPhotoFile = function(event) {
     tmpImg.onload = function() {
       const cnv = document.getElementById('absenPhotoCanvas');
       if (cnv) {
-        cnv.width = 320;
-        cnv.height = 240;
+        cnv.width = 240;
+        cnv.height = 180;
         const c2 = cnv.getContext('2d');
-        c2.drawImage(tmpImg, 0, 0, 320, 240);
-        _absenTempPhotoDataUrl = cnv.toDataURL('image/jpeg', 0.55);
+        c2.drawImage(tmpImg, 0, 0, 240, 180);
+        _absenTempPhotoDataUrl = cnv.toDataURL('image/jpeg', 0.45);
       } else {
         _absenTempPhotoDataUrl = rawDataUrl;
       }
