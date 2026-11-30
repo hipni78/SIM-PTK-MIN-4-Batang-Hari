@@ -2284,8 +2284,11 @@ window.handleLoginSubmit = function() {
 
   function finishLoginOk(userObj) {
     const modeSel = (document.getElementById('loginRoleModeSelect')?.value) || 'default';
+    window._forcePengawasMode = (modeSel === 'pengawas');
     if (modeSel === 'pengawas' && userObj) {
       userObj = { ...userObj, role: 'Pengawas Ujian', baseRole: userObj.role || 'Guru' };
+    } else if (modeSel !== 'pengawas') {
+      window._forcePengawasMode = false;
     }
     resetBtn();
     if (errBox) {
@@ -2471,6 +2474,9 @@ function initApp() {
 }
 
   function loginSuccess(user) {
+  if (window._forcePengawasMode && user) {
+    user = { ...user, role: 'Pengawas Ujian', baseRole: user.baseRole || user.role || 'Guru' };
+  }
   currentUser = user;
   window.currentUser = user;
   recordLoginActivity(user);
@@ -8968,12 +8974,14 @@ window.addEventListener('load', function(){ try { if (typeof populateLoginDropdo
 function isAdminUser() {
   const u = window.currentUser || currentUser;
   if (!u) return false;
+  if (window._forcePengawasMode || u.role === 'Pengawas Ujian') return false;
   return u.role === 'Kepala Madrasah' || u.role === 'Admin / Waka Kurikulum';
 }
 
 function isPengawasExamUser() {
   const u = window.currentUser || currentUser;
   if (!u) return false;
+  if (window._forcePengawasMode) return true;
   return u.role === 'Pengawas Ujian';
 }
 
