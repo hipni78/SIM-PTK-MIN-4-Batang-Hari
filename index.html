@@ -2297,10 +2297,17 @@ window.handleLoginSubmit = function() {
       errBox.style.display = 'none';
       errBox.textContent = '';
     }
-    if (typeof window.loginSuccess === 'function') {
-      window.loginSuccess(userObj);
-    } else if (typeof loginSuccess === 'function') {
-      loginSuccess(userObj);
+    try {
+      if (typeof window.loginSuccess === 'function') {
+        window.loginSuccess(userObj);
+      } else if (typeof loginSuccess === 'function') {
+        loginSuccess(userObj);
+      }
+    } catch (e) {
+      const loginEl = document.getElementById('loginScreen');
+      const appEl = document.getElementById('appWorkspace');
+      if (loginEl) loginEl.style.setProperty('display', 'none', 'important');
+      if (appEl) appEl.style.setProperty('display', 'flex', 'important');
     }
   }
 
@@ -2401,13 +2408,17 @@ window.handleLoginSubmit = function() {
     return;
   }
 
+  if (tryLocalAuth(false)) {
+    return;
+  }
+
   var loginDone = false;
   var loginTimer = setTimeout(function() {
     if (loginDone) return;
     loginDone = true;
     if (tryLocalAuth(false)) return;
     finishLoginErr('Waktu verifikasi ke server habis. Periksa koneksi internet atau URL Web App GAS.');
-  }, 5500);
+  }, 3000);
 
   fetch(gasUrl + '?action=verify_login&user=' + encodeURIComponent(rawUser) + '&pin=' + encodeURIComponent(rawPin))
     .then(function(r) { return r.json(); })
