@@ -6161,7 +6161,7 @@ function renderAsesmenPengawas() {
   if (absHariList) {
     const store = ensureAbsenPengawasStore();
     const u = window.currentUser || currentUser;
-    const isAdmin = !!(u && (u.role === 'Kepala Madrasah' || u.role === 'Admin / Waka Kurikulum'));
+    const isAdmin = !!(u && !isPengawasExamUser() && (u.role === 'Kepala Madrasah' || u.role === 'Admin / Waka Kurikulum'));
     const sesiDefs = hari === 'Jumat'
       ? [{ key: 'sesi1', label: 'Sesi 1' }, { key: 'sesi2', label: 'Sesi 2' }]
       : [{ key: 'sesi1', label: 'Sesi 1' }, { key: 'sesi2', label: 'Sesi 2' }, { key: 'sesi3', label: 'Sesi 3' }];
@@ -6265,13 +6265,21 @@ function populatePengawasIndividuSelect() {
   const cur = sel.value;
 
   sel.innerHTML = eligible.map(g => {
-    const isSelf = !!(u && (u.gtkId === g.id || String(u.kode || '').toUpperCase() === String(g.kode || '').toUpperCase()));
+    const isSelf = !!(u && (
+      (u.gtkId && (u.gtkId === g.id || u.gtkId === g.kode)) ||
+      (u.kode && String(u.kode).trim().toUpperCase() === String(g.kode || '').trim().toUpperCase()) ||
+      (u.nama && String(u.nama).trim().toLowerCase() === String(g.nama || '').trim().toLowerCase())
+    ));
     const disabled = (!isAdmin && u && !isSelf) ? 'disabled' : '';
     return `<option value="${g.id}" ${disabled}>[${g.kode}] ${g.nama}</option>`;
   }).join('');
 
   if (!isAdmin && u) {
-    const selfMatch = eligible.find(g => g.id === u.gtkId || String(g.kode || '').toUpperCase() === String(u.kode || '').toUpperCase());
+    const selfMatch = eligible.find(g =>
+      (u.gtkId && (g.id === u.gtkId || g.kode === u.gtkId)) ||
+      (u.kode && String(g.kode || '').trim().toUpperCase() === String(u.kode).trim().toUpperCase()) ||
+      (u.nama && String(g.nama || '').trim().toLowerCase() === String(u.nama).trim().toLowerCase())
+    );
     if (selfMatch) {
       sel.value = selfMatch.id;
       sel.disabled = true;
