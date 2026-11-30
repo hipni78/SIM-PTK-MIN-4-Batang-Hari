@@ -1279,6 +1279,7 @@
           <button type="button" class="subtab-btn" data-asub="asub-pembuat-soal" onclick="switchAsesmenSub('asub-pembuat-soal')">6.6 Guru Pembuat Soal Asesmen Sumatif Semester</button>
           <button type="button" class="subtab-btn" data-asub="asub-koreksi-hasil" onclick="switchAsesmenSub('asub-koreksi-hasil')">6.7 Koreksi Hasil Asesmen Sumatif Semester</button>
           <button type="button" class="subtab-btn" data-asub="asub-cetak-adm" onclick="switchAsesmenSub('asub-cetak-adm')">6.8 Cetak Administrasi Lengkap (F4/A4)</button>
+          <button type="button" class="subtab-btn" data-asub="asub-cek-absen-pengawas" onclick="switchAsesmenSub('asub-cek-absen-pengawas')">6.9 Pengecekan Daftar Hadir Pengawas</button>
         </div>
 
         <div id="asub-ringkasan" class="sub-panel active">
@@ -1576,6 +1577,56 @@
             </div>
           </div>
           <div id="asesmenPrintArea" class="print-sheet" style="max-width:215mm;"></div>
+        </div>
+
+        <div id="asub-cek-absen-pengawas" class="sub-panel">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Pengecekan Daftar Hadir Pengawas Ujian (Asesmen 2026)</div>
+                <div style="font-size:0.78rem;color:var(--text-muted);">Pantau dan periksa kehadiran, waktu absen, tanda tangan digital, serta foto bukti pengawas per hari, sesi, dan ruang</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <select id="cekAbsenHariSel" class="form-control" style="width:155px;padding:7px 11px;" onchange="renderCekAbsenPengawas()">
+                  <option value="ALL">Semua Hari (30 Nop - 4 Des)</option>
+                  <option value="Senin">Senin, 30 Nop 2026</option>
+                  <option value="Selasa">Selasa, 01 Des 2026</option>
+                  <option value="Rabu">Rabu, 02 Des 2026</option>
+                  <option value="Kamis">Kamis, 03 Des 2026</option>
+                  <option value="Jumat">Jumat, 04 Des 2026</option>
+                </select>
+                <select id="cekAbsenStatusSel" class="form-control" style="width:165px;padding:7px 11px;" onchange="renderCekAbsenPengawas()">
+                  <option value="ALL">Semua Status</option>
+                  <option value="HADIR">Sudah Hadir</option>
+                  <option value="BELUM">Belum Hadir</option>
+                  <option value="BUKTI">Ada TTD / Foto Bukti</option>
+                </select>
+                <input type="text" id="cekAbsenSearchInput" class="form-control" style="width:195px;padding:7px 11px;" placeholder="Cari nama / kode / ruang..." oninput="renderCekAbsenPengawas()">
+                <button type="button" class="btn btn-sm" onclick="syncFromCloud(true); setTimeout(renderCekAbsenPengawas, 500);">🔄 Tarik Data Terbaru</button>
+                <button type="button" class="btn btn-gold btn-sm" onclick="quickPrintAsesmenDoc('daftar_hadir_pengawas')">🖨️ Cetak Daftar Hadir</button>
+              </div>
+            </div>
+            <div id="cekAbsenSummaryCards" class="kpi-grid" style="margin-bottom:14px;"></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>No</th>
+                    <th>Hari / Tanggal</th>
+                    <th>Sesi &amp; Pukul</th>
+                    <th>Ruang &amp; Kelas</th>
+                    <th>Pengawas Ujian</th>
+                    <th>Status Hadir</th>
+                    <th>Waktu</th>
+                    <th>TTD Digital</th>
+                    <th>Foto Bukti</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="cekAbsenPengawasBody"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -2727,6 +2778,7 @@ function renderAll() {
   safeCall(renderPengaturanGuruJadwal);
   safeCall(onNilaiPeranModeChange);
   safeCall(renderAsesmenDashboard);
+  safeCall(renderCekAbsenPengawas);
   safeCall(renderRbacUsers);
   safeCall(renderLoginHistory);
   safeCall(renderBackupRestoreInfo);
@@ -5200,6 +5252,8 @@ window.switchAsesmenSub = function(subId) {
   if (subId === 'asub-pembuat-soal') renderPembuatSoalAsesmen();
   if (subId === 'asub-koreksi-hasil') renderKoreksiHasilAsesmen();
   if (subId === 'asub-cetak-adm') renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();
+  if (subId === 'asub-cek-absen-pengawas') renderCekAbsenPengawas();
 };
 
 window.updateAsesmenConfig = function(field, val) {
@@ -5634,6 +5688,7 @@ window.exportJadwalPengawasWord = function() {
     selPaper.value = (targetDoc === 'jadwal_pengawas' || targetDoc === 'rekap_nilai') ? 'F4_LANDSCAPE' : 'F4';
   }
   renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();
   const areaEl = document.getElementById('asesmenPrintArea');
   let contentHtml = '<p>Dokumen MIN 4 Batang Hari</p>';
   if (areaEl && areaEl.innerHTML.trim()) {
@@ -6482,6 +6537,7 @@ window.openPrintNilaiMode = function(docType, kelasVal) {
   const kSel = document.getElementById('asmPrintKelasSel');
   if (kSel && kelasVal) kSel.value = kelasVal;
   renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();
 };
 
 window.quickPrintAsesmenDoc = function(docType) {
@@ -6495,6 +6551,7 @@ window.quickPrintAsesmenDoc = function(docType) {
     pSel.value = (docType === 'jadwal_pengawas' || docType === 'rekap_nilai') ? 'F4_LANDSCAPE' : 'F4';
   }
   renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();
 };
 
 function getAsesmenPaperConfig(docType) {
@@ -6558,6 +6615,7 @@ window.terapkanDongkrakNilai = function(kls, mapelSel) {
   saveState();
   renderAsesmenNilai();
   renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();
   alert(`Berhasil! Nilai ${validNums.length} siswa kelas ${kls} (${mapelSel}) telah didongkrak dan disimpan ke Google Sheets.`);
 };
 
@@ -6891,7 +6949,8 @@ function renderAsesmenPrintPreview() {
     const juSelectorBar = `
       <div class="no-print" data-no-print="1" style="background:#eef8f3;border:1px solid #a7f3d0;padding:8px 12px;border-radius:10px;margin-bottom:10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-family:'Plus Jakarta Sans',sans-serif;font-size:12px;">
         <strong style="color:#073d2e;">Pilih Hari &amp; Mapel Ujian:</strong>
-        <select onchange="window._asmSelectedJadwalId=this.value; renderAsesmenPrintPreview();" style="padding:5px 10px;border:1px solid #0b5d46;border-radius:8px;font-weight:700;background:#fff;color:#04291f;">
+        <select onchange="window._asmSelectedJadwalId=this.value; renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();" style="padding:5px 10px;border:1px solid #0b5d46;border-radius:8px;font-weight:700;background:#fff;color:#04291f;">
           ${jadwalList.map(j => `<option value="${j.id}" ${j.id === selJu.id ? 'selected' : ''}>${j.hari}, ${j.tanggal} — ${j.sesi} (${j.pukul}) — ${j.mapel}</option>`).join('')}
         </select>
       </div>`;
@@ -6933,7 +6992,8 @@ function renderAsesmenPrintPreview() {
     const juSelectorBar = `
       <div class="no-print" data-no-print="1" style="background:#eef8f3;border:1px solid #a7f3d0;padding:8px 12px;border-radius:10px;margin-bottom:10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-family:'Plus Jakarta Sans',sans-serif;font-size:12px;">
         <strong style="color:#073d2e;">Pilih Hari &amp; Mapel Ujian:</strong>
-        <select onchange="window._asmSelectedJadwalId=this.value; renderAsesmenPrintPreview();" style="padding:5px 10px;border:1px solid #0b5d46;border-radius:8px;font-weight:700;background:#fff;color:#04291f;">
+        <select onchange="window._asmSelectedJadwalId=this.value; renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();" style="padding:5px 10px;border:1px solid #0b5d46;border-radius:8px;font-weight:700;background:#fff;color:#04291f;">
           ${jadwalList.map(j => `<option value="${j.id}" ${j.id === selJu.id ? 'selected' : ''}>${j.hari}, ${j.tanggal} — ${j.sesi} (${j.pukul}) — ${j.mapel}</option>`).join('')}
         </select>
       </div>`;
@@ -7312,13 +7372,15 @@ function renderAsesmenPrintPreview() {
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;">
           <div>
             <label style="display:block;font-size:11px;font-weight:700;color:#073d2e;margin-bottom:3px;">Mata Pelajaran</label>
-            <select onchange="window._asmKontrolMapel=this.value; renderAsesmenPrintPreview();" style="padding:5px 8px;border:1px solid #0b5d46;border-radius:8px;background:#fff;font-weight:700;">
+            <select onchange="window._asmKontrolMapel=this.value; renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();" style="padding:5px 8px;border:1px solid #0b5d46;border-radius:8px;background:#fff;font-weight:700;">
               ${mapelOptions}
             </select>
           </div>
           <div>
             <label style="display:block;font-size:11px;font-weight:700;color:#073d2e;margin-bottom:3px;">Metode Dongkrak Nilai</label>
-            <select onchange="window._asmKontrolMetode=this.value; renderAsesmenPrintPreview();" style="padding:5px 8px;border:1px solid #0b5d46;border-radius:8px;background:#fff;font-weight:700;">
+            <select onchange="window._asmKontrolMetode=this.value; renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();" style="padding:5px 8px;border:1px solid #0b5d46;border-radius:8px;background:#fff;font-weight:700;">
               <option value="proporsional" ${metode === 'proporsional' ? 'selected' : ''}>Katrol Proporsional (Target Min–Max RDM)</option>
               <option value="tambah_poin" ${metode === 'tambah_poin' ? 'selected' : ''}>Tambah Poin Tetap (+Poin)</option>
               <option value="min_kktp" ${metode === 'min_kktp' ? 'selected' : ''}>Minimal KKTP (Tuntas Minimum)</option>
@@ -7327,17 +7389,20 @@ function renderAsesmenPrintPreview() {
           ${metode === 'proporsional' ? `
             <div>
               <label style="display:block;font-size:11px;font-weight:700;color:#073d2e;margin-bottom:3px;">Target Min</label>
-              <input type="number" min="0" max="100" value="${targetMin}" onchange="window._asmKontrolMin=Number(this.value); renderAsesmenPrintPreview();" style="width:72px;padding:5px 8px;border:1px solid #0b5d46;border-radius:8px;font-weight:700;">
+              <input type="number" min="0" max="100" value="${targetMin}" onchange="window._asmKontrolMin=Number(this.value); renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();" style="width:72px;padding:5px 8px;border:1px solid #0b5d46;border-radius:8px;font-weight:700;">
             </div>
             <div>
               <label style="display:block;font-size:11px;font-weight:700;color:#073d2e;margin-bottom:3px;">Target Max</label>
-              <input type="number" min="0" max="100" value="${targetMax}" onchange="window._asmKontrolMax=Number(this.value); renderAsesmenPrintPreview();" style="width:72px;padding:5px 8px;border:1px solid #0b5d46;border-radius:8px;font-weight:700;">
+              <input type="number" min="0" max="100" value="${targetMax}" onchange="window._asmKontrolMax=Number(this.value); renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();" style="width:72px;padding:5px 8px;border:1px solid #0b5d46;border-radius:8px;font-weight:700;">
             </div>
           ` : ''}
           ${metode === 'tambah_poin' ? `
             <div>
               <label style="display:block;font-size:11px;font-weight:700;color:#073d2e;margin-bottom:3px;">Tambah Poin (+)</label>
-              <input type="number" min="0" max="50" value="${bonusPoin}" onchange="window._asmKontrolBonus=Number(this.value); renderAsesmenPrintPreview();" style="width:80px;padding:5px 8px;border:1px solid #0b5d46;border-radius:8px;font-weight:700;">
+              <input type="number" min="0" max="50" value="${bonusPoin}" onchange="window._asmKontrolBonus=Number(this.value); renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();" style="width:80px;padding:5px 8px;border:1px solid #0b5d46;border-radius:8px;font-weight:700;">
             </div>
           ` : ''}
           <button type="button" class="btn btn-primary btn-sm" onclick="terapkanDongkrakNilai('${kls}', '${mapelSel.replace(/'/g, "\'")}')">💾 Simpan Hasil Dongkrak ke Data Nilai</button>
@@ -7659,10 +7724,12 @@ window.quickPrintAsesmenDoc = function(docType) {
   const sel = document.getElementById('asmPrintDocType');
   if (sel) sel.value = docType;
   renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();
 };
 
 window.printAsesmenOnly = function() {
   renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();
   const area = document.getElementById('asesmenPrintArea');
   if (!area) { window.print(); return; }
   const docType = document.getElementById('asmPrintDocType')?.value || '';
@@ -8139,6 +8206,132 @@ function ensureAbsenPengawasStore() {
   return appState.asesmen2026.absensiPengawas;
 }
 
+window.renderCekAbsenPengawas = function() {
+  const body = document.getElementById('cekAbsenPengawasBody');
+  const sumEl = document.getElementById('cekAbsenSummaryCards');
+  if (!body) return;
+
+  ensureAsesmenState();
+  const store = ensureAbsenPengawasStore();
+  const hariFilter = document.getElementById('cekAbsenHariSel')?.value || 'ALL';
+  const statusFilter = document.getElementById('cekAbsenStatusSel')?.value || 'ALL';
+  const q = (document.getElementById('cekAbsenSearchInput')?.value || '').trim().toLowerCase();
+
+  const dayDateMap = {
+    Senin: 'Senin, 30 Nop 2026',
+    Selasa: 'Selasa, 01 Des 2026',
+    Rabu: 'Rabu, 02 Des 2026',
+    Kamis: 'Kamis, 03 Des 2026',
+    Jumat: 'Jumat, 04 Des 2026'
+  };
+  const sesiMeta = {
+    sesi1: { label: 'Sesi 1', pukul: '07.30 - 08.30' },
+    sesi2: { label: 'Sesi 2', pukul: '08.30 - 09.30' },
+    sesi3: { label: 'Sesi 3', pukul: '10.00 - 11.00' }
+  };
+
+  const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+  const allEntries = [];
+
+  days.forEach(hari => {
+    const sesiList = hari === 'Jumat' ? ['sesi1', 'sesi2'] : ['sesi1', 'sesi2', 'sesi3'];
+    const dayRows = (appState.asesmen2026.pengawasRuang || []).filter(r => r.hari === hari);
+    sesiList.forEach(sKey => {
+      const sInfo = getAsesmenSessionInfo(hari, sKey);
+      if (!sInfo || !sInfo.hasMapel) return;
+      dayRows.forEach(r => {
+        if (!sInfo.activeKelas.has(r.kelas)) return;
+        const gtkId = r[sKey];
+        if (!gtkId) return;
+        const g = getGtkById(gtkId);
+        const absKey = `${hari}__${sKey}__${r.kelas}`;
+        const rec = store[absKey] || { hadir: false, ttdDataUrl: '', fotoDataUrl: '', waktuHadir: '' };
+        allEntries.push({
+          hari,
+          hariTanggal: dayDateMap[hari] || hari,
+          sesiKey: sKey,
+          sesiLabel: sesiMeta[sKey].label,
+          pukul: sesiMeta[sKey].pukul,
+          ruang: r.ruang,
+          kelas: r.kelas,
+          gtkId,
+          kode: g.kode || '-',
+          nama: g.nama || '-',
+          absKey,
+          rec
+        });
+      });
+    });
+  });
+
+  const totalSesi = allEntries.length;
+  const totalHadir = allEntries.filter(e => !!e.rec.hadir).length;
+  const totalBelum = totalSesi - totalHadir;
+  const totalBukti = allEntries.filter(e => !!(e.rec.ttdDataUrl || e.rec.fotoDataUrl)).length;
+
+  if (sumEl) {
+    sumEl.innerHTML = `
+      <div class="kpi-card"><div class="kpi-label">Total Sesi Mengawas</div><div class="kpi-val">${totalSesi}</div><div class="kpi-sub">Senin–Jumat (Ruang 01–17)</div></div>
+      <div class="kpi-card gold"><div class="kpi-label">Tercatat Hadir</div><div class="kpi-val">${totalHadir}</div><div class="kpi-sub">Belum Hadir: ${totalBelum} Sesi</div></div>
+      <div class="kpi-card"><div class="kpi-label">Bukti TTD / Foto</div><div class="kpi-val">${totalBukti}</div><div class="kpi-sub">Tanda tangan &amp; foto kehadiran</div></div>
+    `;
+  }
+
+  const filtered = allEntries.filter(e => {
+    if (hariFilter !== 'ALL' && e.hari !== hariFilter) return false;
+    if (statusFilter === 'HADIR' && !e.rec.hadir) return false;
+    if (statusFilter === 'BELUM' && e.rec.hadir) return false;
+    if (statusFilter === 'BUKTI' && !(e.rec.ttdDataUrl || e.rec.fotoDataUrl)) return false;
+    if (q) {
+      const hay = `${e.kode} ${e.nama} ${e.ruang} ${e.kelas} ${e.hariTanggal} ${e.sesiLabel}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    body.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--text-muted);padding:16px;">Tidak ada data daftar hadir pengawas yang cocok dengan filter.</td></tr>`;
+    return;
+  }
+
+  body.innerHTML = filtered.map((e, idx) => {
+    const safeName = String(e.nama || '').replace(/'/g, "\'");
+    const hadirBadge = e.rec.hadir
+      ? `<span class="badge badge-ok">Hadir</span>`
+      : `<span class="badge badge-warn">Belum Hadir</span>`;
+    const ttdHtml = e.rec.ttdDataUrl
+      ? `<img src="${e.rec.ttdDataUrl}" alt="TTD" style="max-height:30px;max-width:85px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;">`
+      : `<span style="font-size:0.72rem;color:var(--text-muted);">-</span>`;
+    const fotoHtml = e.rec.fotoDataUrl
+      ? `<img src="${e.rec.fotoDataUrl}" alt="Foto" style="max-height:36px;max-width:60px;border:1px solid #cbd5e1;border-radius:4px;object-fit:cover;">`
+      : `<span style="font-size:0.72rem;color:var(--text-muted);">-</span>`;
+
+    return `
+      <tr>
+        <td>${idx + 1}</td>
+        <td><strong>${e.hariTanggal}</strong></td>
+        <td>${e.sesiLabel}<br><span style="font-size:0.72rem;color:var(--text-muted);">${e.pukul}</span></td>
+        <td><strong>${e.ruang}</strong><br><span class="badge badge-info">Kelas ${e.kelas}</span></td>
+        <td><span class="badge badge-gold">${e.kode}</span> <strong>${e.nama}</strong></td>
+        <td>
+          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+            <input type="checkbox" ${e.rec.hadir ? 'checked' : ''} onchange="togglePengawasHadirCheck('${e.absKey}', this.checked)">
+            ${hadirBadge}
+          </label>
+        </td>
+        <td>${e.rec.waktuHadir || '-'}</td>
+        <td>${ttdHtml}</td>
+        <td>${fotoHtml}</td>
+        <td>
+          <button type="button" class="btn btn-sm" onclick="openAbsenSignatureModal('${e.absKey}', '${safeName}', '${e.sesiLabel}', '${e.kelas}')">✍️ TTD</button>
+          <button type="button" class="btn btn-sm" onclick="openAbsenCameraModal('${e.absKey}', '${safeName}', '${e.sesiLabel}', '${e.kelas}')">📷 Foto</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+};
+
+
 window.togglePengawasHadirCheck = function(absKey, checked) {
   const store = ensureAbsenPengawasStore();
   const cur = store[absKey] || { hadir: false, ttdDataUrl: '', fotoDataUrl: '' };
@@ -8149,6 +8342,7 @@ window.togglePengawasHadirCheck = function(absKey, checked) {
   store[absKey] = cur;
   saveState();
   renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();
 };
 
 window.markAllVisiblePengawasHadir = function() {
@@ -8164,6 +8358,7 @@ window.markAllVisiblePengawasHadir = function() {
   });
   saveState();
   renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();
 };
 
 window.openAbsenSignatureModal = function(absKey, namaPengawas, sesiLabel, kls) {
@@ -8250,6 +8445,7 @@ window.saveAbsenSignature = function() {
   saveState();
   closeAbsenMediaModal();
   renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();
 };
 
 window.openAbsenCameraModal = function(absKey, namaPengawas, sesiLabel, kls) {
@@ -8364,6 +8560,7 @@ window.saveAbsenCameraPhoto = function() {
   saveState();
   closeAbsenMediaModal();
   renderAsesmenPrintPreview();
+  if (typeof renderCekAbsenPengawas === 'function') renderCekAbsenPengawas();
 };
 
 function stopAbsenCameraStream() {
