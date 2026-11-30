@@ -1610,6 +1610,32 @@
             </table>
           </div>
 
+        <div class="card" id="cardLoginHistory">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Riwayat Login Pengguna (Hari, Tanggal & Jam)</div>
+              <div id="loginHistorySummary" style="font-size:0.78rem;color:var(--text-muted);">Mencatat siapa saja yang masuk ke aplikasi lengkap dengan hari, tanggal, dan jam</div>
+            </div>
+            <button type="button" class="btn btn-danger btn-sm admin-only" onclick="clearLoginHistory()">🗑️ Hapus Riwayat</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>No</th>
+                  <th>Kode</th>
+                  <th>Nama Pengguna</th>
+                  <th>Role / Mode</th>
+                  <th>Hari</th>
+                  <th>Tanggal</th>
+                  <th>Jam</th>
+                </tr>
+              </thead>
+              <tbody id="loginHistoryBody"></tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="card" id="cardBackupRestore">
           <div class="card-header">
             <div>
@@ -2354,6 +2380,7 @@ function initApp() {
   function loginSuccess(user) {
   currentUser = user;
   window.currentUser = user;
+  recordLoginActivity(user);
   try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(user)); } catch (e) {}
   const loginEl = document.getElementById('loginScreen');
   const appEl = document.getElementById('appWorkspace');
@@ -2687,6 +2714,7 @@ function renderAll() {
   safeCall(onNilaiPeranModeChange);
   safeCall(renderAsesmenDashboard);
   safeCall(renderRbacUsers);
+  safeCall(renderLoginHistory);
   safeCall(renderBackupRestoreInfo);
   safeCall(populateSelectOptions);
 }
@@ -4802,6 +4830,81 @@ function sendPinUpdateToServer(kode, newPin, onDone) {
   }).then(() => { if (onDone) onDone({ status: 'ok' }); })
     .catch(() => { alert('Gagal terhubung ke server Google Apps Script.'); });
 }
+
+
+const LOGIN_HISTORY_KEY = 'SIMPTK_MIN4_LOGIN_HISTORY_V1';
+
+function ensureLoginHistoryArray() {
+  if (!appState || typeof appState !== 'object') return [];
+  if (!Array.isArray(appState.loginHistory)) {
+    try {
+      const raw = localStorage.getItem(LOGIN_HISTORY_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      appState.loginHistory = Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      appState.loginHistory = [];
+    }
+  }
+  return appState.loginHistory;
+}
+
+function recordLoginActivity(user) {
+  if (!user) return;
+  const list = ensureLoginHistoryArray();
+  const now = new Date();
+  const hariNama = now.toLocaleDateString('id-ID', { weekday: 'long' });
+  const tanggalTeks = now.toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
+  const jamTeks = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const entry = {
+    id: 'LGN-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+    kode: user.kode || '-',
+    nama: user.nama || '-',
+    nip: user.nip || '-',
+    role: user.role || '-',
+    hari: hariNama.charAt(0).toUpperCase() + hariNama.slice(1),
+    tanggal: tanggalTeks,
+    jam: jamTeks,
+    timestampIso: now.toISOString()
+  };
+  list.unshift(entry);
+  if (list.length > 300) list.length = 300;
+  try { localStorage.setItem(LOGIN_HISTORY_KEY, JSON.stringify(list)); } catch (e) {}
+  if (typeof saveState === 'function') saveState();
+  if (typeof renderLoginHistory === 'function') renderLoginHistory();
+}
+
+window.renderLoginHistory = function() {
+  const body = document.getElementById('loginHistoryBody');
+  const sumEl = document.getElementById('loginHistorySummary');
+  if (!body) return;
+  const list = ensureLoginHistoryArray();
+  if (sumEl) {
+    sumEl.textContent = `Total tercatat: ${list.length} aktivitas login (otomatis menyimpan Hari, Tanggal & Jam)`;
+  }
+  if (!list.length) {
+    body.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);">Belum ada riwayat login yang tercatat.</td></tr>';
+    return;
+  }
+  body.innerHTML = list.map((item, idx) => `
+    <tr>
+      <td>${idx + 1}</td>
+      <td><span class="badge badge-gold">${item.kode || '-'}</span></td>
+      <td><strong>${item.nama || '-'}</strong><br><span style="font-size:0.72rem;color:var(--text-muted);">NIP: ${item.nip || '-'}</span></td>
+      <td><span class="badge badge-info">${item.role || '-'}</span></td>
+      <td><strong>${item.hari || '-'}</strong></td>
+      <td>${item.tanggal || '-'}</td>
+      <td><strong>${item.jam || '-'}</strong></td>
+    </tr>
+  `).join('');
+};
+
+window.clearLoginHistory = function() {
+  if (!confirm('Hapus seluruh catatan riwayat login pengguna?')) return;
+  if (appState) appState.loginHistory = [];
+  try { localStorage.removeItem(LOGIN_HISTORY_KEY); } catch (e) {}
+  if (typeof saveState === 'function') saveState();
+  renderLoginHistory();
+};
 
 function renderRbacUsers() {
   const body = document.getElementById('rbacUsersBody');
