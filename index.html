@@ -738,6 +738,11 @@
   }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#073d2e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SIM-PTK MIN 4">
 </head>
 <body>
 
@@ -3329,20 +3334,6 @@ function renderDashboard() {
         <td><strong>${wk.totalJp} JP</strong></td>
         <td><span class="badge ${wk.badgeClass}">${wk.statusTpg}</span></td>
       </tr>
-    `;
-  }).join('');
-}
-
-function renderMasterGtk() {
-  const q = (document.getElementById('searchGtkInput')?.value || '').toLowerCase();
-  const kat = document.getElementById('filterGtkKat')?.value || '';
-  const list = appState.gtk.filter(g => {
-    const matchQ = !q || g.nama.toLowerCase().includes(q) || (g.nip || '').includes(q) || g.kode.toLowerCase().includes(q);
-    const matchK = !kat || g.kategori === kat;
-    return matchQ && matchK;
-  });
-
-  document.getElementById('masterGtkBody').innerHTML = list.map(g => `
     <tr>
       <td>${g.id}</td>
       <td><span class="badge badge-gold">${g.kode}</span></td>
@@ -5175,17 +5166,36 @@ window.exportSkJadwalWord = function() {
 </head>
 <body>
   <div class="Section1">${contentHtml}</div>
-</body>
-</html>`;
 
-  const blob = new Blob(['\ufeff', wordHtml], { type: 'application/msword;charset=utf-8' });
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function() {
+    navigator.serviceWorker.register('./sw.js').catch(function(err) {
+      console.log('SW registration skipped:', err);
+    });
+  });
+}
+
+
+window.downloadWordDocument = function(wordHtml, baseName = 'Dokumen_SIM_PTK') {
+  const htmlContent =
+    '<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
+    'xmlns:w="urn:schemas-microsoft-com:office:word" ' +
+    'xmlns="http://www.w3.org/TR/REC-html40">' +
+    '<head><meta charset="utf-8"><title>' + baseName + '</title></head>' +
+    '<body><div class="Section1">' + wordHtml + '</div></body></html>';
+  const blob = new Blob(['\ufeff', htmlContent], { type: 'application/msword;charset=utf-8' });
   if (typeof triggerFileDownload === 'function') {
     triggerFileDownload(blob, baseName + '.doc');
   } else {
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = baseName + '.doc';
+    document.body.appendChild(a);
     a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 };
 
@@ -5195,7 +5205,7 @@ window.exportEmisCsv = function() {
   const rows = appState.gtk.map(g => {
     const wk = calcWorkload(g.id);
     return [
-      g.kode, g.id, `"${g.nama}"`, `"'${g.nip || ''}"`, g.kategori, `"${g.sertifikasi || ''}"`,
+      g.kode, g.id, `"${g.nama}"`, "'" + (g.nip || '') + "'", g.kategori, `"${g.sertifikasi || ''}"`,
       g.nrg || '', wk.wali ? wk.wali.kelas : '', wk.jpTatapMuka, wk.jpEkuivalensiTotal, wk.totalJp, `"${wk.statusTpg}"`
     ].join(',');
   });
@@ -9059,18 +9069,29 @@ window.captureAbsenCameraPhoto = function() {
   const vid = document.getElementById('absenCameraVideo');
   const canvas = document.getElementById('absenPhotoCanvas');
   const prevImg = document.getElementById('absenCameraPreview');
-  if (!vid || !canvas || vid.style.display === 'none') return;
+  if (!canvas) return;
+
+  const vw = (vid && (vid.videoWidth || vid.clientWidth)) || 240;
+  const vh = (vid && (vid.videoHeight || vid.clientHeight)) || 180;
   canvas.width = 240;
   canvas.height = 180;
   const ctx = canvas.getContext('2d');
-  ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
-  _absenTempPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.45);
-  if (prevImg) {
-    prevImg.src = _absenTempPhotoDataUrl;
-    prevImg.style.display = 'block';
+
+  if (vid && vid.style.display !== 'none' && (vid.videoWidth || vid.readyState >= 2)) {
+    ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+    _absenTempPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.55);
+  } else if (prevImg && prevImg.src && prevImg.style.display !== 'none') {
+    _absenTempPhotoDataUrl = prevImg.src;
   }
-  vid.style.display = 'none';
-  stopAbsenCameraStream();
+
+  if (_absenTempPhotoDataUrl) {
+    if (prevImg) {
+      prevImg.src = _absenTempPhotoDataUrl;
+      prevImg.style.display = 'block';
+    }
+    if (vid) vid.style.display = 'none';
+    stopAbsenCameraStream();
+  }
 };
 
 window.triggerAbsenPhotoUpload = function() {
@@ -9122,6 +9143,25 @@ window.handleAbsenPhotoFile = function(event) {
 window.saveAbsenCameraPhoto = function() {
   const absKey = document.getElementById('absenMediaKey').value;
   if (!absKey) return;
+  const vid = document.getElementById('absenCameraVideo');
+  const canvas = document.getElementById('absenPhotoCanvas');
+  const prevImg = document.getElementById('absenCameraPreview');
+  if (!_absenTempPhotoDataUrl && vid && canvas && (vid.videoWidth || vid.readyState >= 2)) {
+    canvas.width = 240;
+    canvas.height = 180;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+    _absenTempPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.55);
+    if (prevImg) {
+      prevImg.src = _absenTempPhotoDataUrl;
+      prevImg.style.display = 'block';
+    }
+    if (vid) vid.style.display = 'none';
+    stopAbsenCameraStream();
+  }
+  if (!_absenTempPhotoDataUrl && prevImg && prevImg.src && prevImg.style.display !== 'none') {
+    _absenTempPhotoDataUrl = prevImg.src;
+  }
   if (!_absenTempPhotoDataUrl) {
     alert('Silakan ambil foto atau pilih file gambar terlebih dahulu.');
     return;
