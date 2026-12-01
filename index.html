@@ -2297,11 +2297,6 @@ window.handleLoginSubmit = function() {
     return;
   }
 
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = 'Memverifikasi ke Server...';
-  }
-
   function resetBtn() {
     if (btn) {
       btn.disabled = false;
@@ -2311,39 +2306,45 @@ window.handleLoginSubmit = function() {
 
   function finishLoginOk(userObj) {
     const modeSel = (document.getElementById('loginRoleModeSelect')?.value) || 'default';
-    if (modeSel === 'pengawas' && userObj) {
-      userObj = { ...userObj, role: 'Pengawas Ujian', baseRole: userObj.role || 'Guru' };
-    } else if (userObj) {
+    let finalUser = { ...(userObj || {}) };
+    if (modeSel === 'pengawas') {
+      finalUser = { ...finalUser, role: 'Pengawas Ujian', baseRole: finalUser.role || 'Guru' };
+    } else {
       const isTrueAdmin = (
-        userObj.kode === 'RM' ||
-        userObj.kode === 'HP' ||
-        userObj.role === 'Kepala Madrasah' ||
-        userObj.role === 'Admin / Waka Kurikulum'
+        finalUser.kode === 'RM' ||
+        finalUser.kode === 'HP' ||
+        finalUser.role === 'Kepala Madrasah' ||
+        finalUser.role === 'Admin / Waka Kurikulum'
       );
-      userObj = {
-        ...userObj,
+      finalUser = {
+        ...finalUser,
         role: isTrueAdmin
-          ? (userObj.role === 'Kepala Madrasah' || userObj.kode === 'RM' ? 'Kepala Madrasah' : 'Admin / Waka Kurikulum')
-          : (userObj.role || 'Guru')
+          ? (finalUser.role === 'Kepala Madrasah' || finalUser.kode === 'RM' ? 'Kepala Madrasah' : 'Admin / Waka Kurikulum')
+          : (finalUser.role || 'Guru')
       };
     }
+
     resetBtn();
     if (errBox) {
       errBox.style.display = 'none';
       errBox.textContent = '';
     }
-    try {
-      if (typeof window.loginSuccess === 'function') {
-        window.loginSuccess(userObj);
-      } else if (typeof loginSuccess === 'function') {
-        loginSuccess(userObj);
-      }
-    } catch (e) {
-      const loginEl = document.getElementById('loginScreen');
-      const appEl = document.getElementById('appWorkspace');
-      if (loginEl) loginEl.style.setProperty('display', 'none', 'important');
-      if (appEl) appEl.style.setProperty('display', 'flex', 'important');
+
+    if (typeof window.loginSuccess === 'function') {
+      window.loginSuccess(finalUser);
+      return;
     }
+
+    currentUser = finalUser;
+    window.currentUser = finalUser;
+    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(finalUser)); } catch (e) {}
+    const loginEl = document.getElementById('loginScreen');
+    const appEl = document.getElementById('appWorkspace');
+    const chipEl = document.getElementById('activeUserChip');
+    if (loginEl) loginEl.style.setProperty('display', 'none', 'important');
+    if (appEl) appEl.style.setProperty('display', 'flex', 'important');
+    if (chipEl) chipEl.textContent = `👤 ${finalUser.nama || finalUser.kode} (${finalUser.role})`;
+    if (typeof renderAll === 'function') safeCall(renderAll);
   }
 
   function finishLoginErr(msg) {
@@ -2373,6 +2374,7 @@ window.handleLoginSubmit = function() {
       kode: g.kode,
       nama: g.nama,
       nip: g.nip || '',
+      pin: g.pin || '',
       role: (g.kode === 'RM' || g.jabatan === 'Kepala Madrasah')
         ? 'Kepala Madrasah'
         : ((g.kode === 'HP') ? 'Admin / Waka Kurikulum' : ((g.kategori === 'Tenaga Kependidikan') ? 'Tendik' : 'Guru'))
@@ -2416,19 +2418,26 @@ window.handleLoginSubmit = function() {
     return false;
   }
 
+  if (tryLocalAuth(false)) {
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Memverifikasi ke Server...';
+  }
+
   if (typeof google !== 'undefined' && google.script && google.script.run) {
     google.script.run
       .withSuccessHandler(function(res) {
         if (res && res.status === 'ok' && res.user) {
           finishLoginOk(res.user);
         } else {
-          if (tryLocalAuth(false)) return;
-          finishLoginErr((res && res.message) || 'Username / Kode / NIP atau PIN tidak sesuai.');
+          tryLocalAuth(true);
         }
       })
       .withFailureHandler(function() {
-        if (tryLocalAuth(false)) return;
-        finishLoginErr('Layanan verifikasi Google Apps Script tidak dapat digunakan.');
+        tryLocalAuth(true);
       })
       .verifyLoginFromClient(rawUser, rawPin);
     return;
@@ -2443,17 +2452,12 @@ window.handleLoginSubmit = function() {
     return;
   }
 
-  if (tryLocalAuth(false)) {
-    return;
-  }
-
-  var loginDone = false;
-  var loginTimer = setTimeout(function() {
+  let loginDone = false;
+  const loginTimer = setTimeout(function() {
     if (loginDone) return;
     loginDone = true;
-    if (tryLocalAuth(false)) return;
-    finishLoginErr('Waktu verifikasi ke server habis. Periksa koneksi internet atau URL Web App GAS.');
-  }, 3000);
+    tryLocalAuth(true);
+  }, 2500);
 
   fetch(gasUrl + '?action=verify_login&user=' + encodeURIComponent(rawUser) + '&pin=' + encodeURIComponent(rawPin))
     .then(function(r) { return r.json(); })
@@ -2463,17 +2467,15 @@ window.handleLoginSubmit = function() {
       clearTimeout(loginTimer);
       if (res && res.status === 'ok' && res.user) {
         finishLoginOk(res.user);
-        return;
+      } else {
+        tryLocalAuth(true);
       }
-      if (tryLocalAuth(false)) return;
-      finishLoginErr((res && res.message) || 'Username / Kode / NIP atau PIN tidak sesuai.');
     })
     .catch(function() {
       if (loginDone) return;
       loginDone = true;
       clearTimeout(loginTimer);
-      if (tryLocalAuth(false)) return;
-      finishLoginErr('Layanan verifikasi Google Apps Script tidak dapat digunakan. Coba lagi atau hubungi admin madrasah.');
+      tryLocalAuth(true);
     });
 };
 
@@ -2689,7 +2691,7 @@ window.syncFromCloud = async function(manualAlert) {
         alert('Waktu tunggu Google Sheets habis. Aplikasi tetap berjalan menggunakan data lokal/master MAC-2027.');
       }
     }
-  }, 6000);
+  }, 22000);
 
   function finishOnce(fn) {
     if (settled) return;
@@ -2720,7 +2722,7 @@ window.syncFromCloud = async function(manualAlert) {
   try {
     if (manualAlert) setSyncBadge('Memuat dari Google Sheets...', true);
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const fetchTimeout = controller ? setTimeout(() => controller.abort(), 5500) : null;
+    const fetchTimeout = controller ? setTimeout(() => controller.abort(), 20000) : null;
     const res = await fetch(`${url}?action=load_simptk&t=${Date.now()}`, controller ? { signal: controller.signal } : {});
     if (fetchTimeout) clearTimeout(fetchTimeout);
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -8872,8 +8874,12 @@ window.pullAbsensiPengawasOnly = async function() {
     return;
   }
   setSyncBadge('Menarik Absen Pengawas dari Cloud...', true);
+  let pulledAbs = false;
   try {
-    const res = await fetch(`${url}?action=get_absen_pengawas&t=${Date.now()}`);
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const tId = ctrl ? setTimeout(() => ctrl.abort(), 20000) : null;
+    const res = await fetch(`${url}?action=get_absen_pengawas&t=${Date.now()}`, ctrl ? { signal: ctrl.signal } : {});
+    if (tId) clearTimeout(tId);
     if (res.ok) {
       const data = await res.json();
       if (data && data.status === 'ok' && data.absensiPengawas && typeof data.absensiPengawas === 'object') {
@@ -8889,11 +8895,29 @@ window.pullAbsensiPengawasOnly = async function() {
           };
         });
         localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+        pulledAbs = true;
       }
     }
   } catch (e) {}
-  await syncFromCloud(false);
+
+  try {
+    const ctrl2 = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const tId2 = ctrl2 ? setTimeout(() => ctrl2.abort(), 25000) : null;
+    const res2 = await fetch(`${url}?action=load_simptk&t=${Date.now()}`, ctrl2 ? { signal: ctrl2.signal } : {});
+    if (tId2) clearTimeout(tId2);
+    if (res2.ok) {
+      const data2 = await res2.json();
+      if (data2 && data2.status === 'ok' && data2.payload) {
+        applyLoadedCloudPayload(data2, false);
+        pulledAbs = true;
+      }
+    }
+  } catch (e) {}
+
   renderCekAbsenPengawas();
+  if (typeof renderJadwalPengawasHarianBerjalan === 'function') renderJadwalPengawasHarianBerjalan();
+  const nowStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  setSyncBadge(pulledAbs ? `Absen Pengawas Tersinkron (${nowStr})` : 'Data Lokal Aktif (Cloud Lambat)', !pulledAbs);
 };
 
 
