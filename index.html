@@ -738,11 +738,6 @@
   }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#073d2e">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="SIM-PTK MIN 4">
 </head>
 <body>
 
@@ -2297,6 +2292,11 @@ window.handleLoginSubmit = function() {
     return;
   }
 
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Memverifikasi ke Server...';
+  }
+
   function resetBtn() {
     if (btn) {
       btn.disabled = false;
@@ -2306,45 +2306,39 @@ window.handleLoginSubmit = function() {
 
   function finishLoginOk(userObj) {
     const modeSel = (document.getElementById('loginRoleModeSelect')?.value) || 'default';
-    let finalUser = { ...(userObj || {}) };
-    if (modeSel === 'pengawas') {
-      finalUser = { ...finalUser, role: 'Pengawas Ujian', baseRole: finalUser.role || 'Guru' };
-    } else {
+    if (modeSel === 'pengawas' && userObj) {
+      userObj = { ...userObj, role: 'Pengawas Ujian', baseRole: userObj.role || 'Guru' };
+    } else if (userObj) {
       const isTrueAdmin = (
-        finalUser.kode === 'RM' ||
-        finalUser.kode === 'HP' ||
-        finalUser.role === 'Kepala Madrasah' ||
-        finalUser.role === 'Admin / Waka Kurikulum'
+        userObj.kode === 'RM' ||
+        userObj.kode === 'HP' ||
+        userObj.role === 'Kepala Madrasah' ||
+        userObj.role === 'Admin / Waka Kurikulum'
       );
-      finalUser = {
-        ...finalUser,
+      userObj = {
+        ...userObj,
         role: isTrueAdmin
-          ? (finalUser.role === 'Kepala Madrasah' || finalUser.kode === 'RM' ? 'Kepala Madrasah' : 'Admin / Waka Kurikulum')
-          : (finalUser.role || 'Guru')
+          ? (userObj.role === 'Kepala Madrasah' || userObj.kode === 'RM' ? 'Kepala Madrasah' : 'Admin / Waka Kurikulum')
+          : (userObj.role || 'Guru')
       };
     }
-
     resetBtn();
     if (errBox) {
       errBox.style.display = 'none';
       errBox.textContent = '';
     }
-
-    if (typeof window.loginSuccess === 'function') {
-      window.loginSuccess(finalUser);
-      return;
+    try {
+      if (typeof window.loginSuccess === 'function') {
+        window.loginSuccess(userObj);
+      } else if (typeof loginSuccess === 'function') {
+        loginSuccess(userObj);
+      }
+    } catch (e) {
+      const loginEl = document.getElementById('loginScreen');
+      const appEl = document.getElementById('appWorkspace');
+      if (loginEl) loginEl.style.setProperty('display', 'none', 'important');
+      if (appEl) appEl.style.setProperty('display', 'flex', 'important');
     }
-
-    currentUser = finalUser;
-    window.currentUser = finalUser;
-    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(finalUser)); } catch (e) {}
-    const loginEl = document.getElementById('loginScreen');
-    const appEl = document.getElementById('appWorkspace');
-    const chipEl = document.getElementById('activeUserChip');
-    if (loginEl) loginEl.style.setProperty('display', 'none', 'important');
-    if (appEl) appEl.style.setProperty('display', 'flex', 'important');
-    if (chipEl) chipEl.textContent = `👤 ${finalUser.nama || finalUser.kode} (${finalUser.role})`;
-    if (typeof renderAll === 'function') safeCall(renderAll);
   }
 
   function finishLoginErr(msg) {
@@ -2374,7 +2368,6 @@ window.handleLoginSubmit = function() {
       kode: g.kode,
       nama: g.nama,
       nip: g.nip || '',
-      pin: g.pin || '',
       role: (g.kode === 'RM' || g.jabatan === 'Kepala Madrasah')
         ? 'Kepala Madrasah'
         : ((g.kode === 'HP') ? 'Admin / Waka Kurikulum' : ((g.kategori === 'Tenaga Kependidikan') ? 'Tendik' : 'Guru'))
@@ -2418,26 +2411,19 @@ window.handleLoginSubmit = function() {
     return false;
   }
 
-  if (tryLocalAuth(false)) {
-    return;
-  }
-
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = 'Memverifikasi ke Server...';
-  }
-
   if (typeof google !== 'undefined' && google.script && google.script.run) {
     google.script.run
       .withSuccessHandler(function(res) {
         if (res && res.status === 'ok' && res.user) {
           finishLoginOk(res.user);
         } else {
-          tryLocalAuth(true);
+          if (tryLocalAuth(false)) return;
+          finishLoginErr((res && res.message) || 'Username / Kode / NIP atau PIN tidak sesuai.');
         }
       })
       .withFailureHandler(function() {
-        tryLocalAuth(true);
+        if (tryLocalAuth(false)) return;
+        finishLoginErr('Layanan verifikasi Google Apps Script tidak dapat digunakan.');
       })
       .verifyLoginFromClient(rawUser, rawPin);
     return;
@@ -2452,12 +2438,17 @@ window.handleLoginSubmit = function() {
     return;
   }
 
-  let loginDone = false;
-  const loginTimer = setTimeout(function() {
+  if (tryLocalAuth(false)) {
+    return;
+  }
+
+  var loginDone = false;
+  var loginTimer = setTimeout(function() {
     if (loginDone) return;
     loginDone = true;
-    tryLocalAuth(true);
-  }, 2500);
+    if (tryLocalAuth(false)) return;
+    finishLoginErr('Waktu verifikasi ke server habis. Periksa koneksi internet atau URL Web App GAS.');
+  }, 3000);
 
   fetch(gasUrl + '?action=verify_login&user=' + encodeURIComponent(rawUser) + '&pin=' + encodeURIComponent(rawPin))
     .then(function(r) { return r.json(); })
@@ -2467,15 +2458,17 @@ window.handleLoginSubmit = function() {
       clearTimeout(loginTimer);
       if (res && res.status === 'ok' && res.user) {
         finishLoginOk(res.user);
-      } else {
-        tryLocalAuth(true);
+        return;
       }
+      if (tryLocalAuth(false)) return;
+      finishLoginErr((res && res.message) || 'Username / Kode / NIP atau PIN tidak sesuai.');
     })
     .catch(function() {
       if (loginDone) return;
       loginDone = true;
       clearTimeout(loginTimer);
-      tryLocalAuth(true);
+      if (tryLocalAuth(false)) return;
+      finishLoginErr('Layanan verifikasi Google Apps Script tidak dapat digunakan. Coba lagi atau hubungi admin madrasah.');
     });
 };
 
@@ -2691,7 +2684,7 @@ window.syncFromCloud = async function(manualAlert) {
         alert('Waktu tunggu Google Sheets habis. Aplikasi tetap berjalan menggunakan data lokal/master MAC-2027.');
       }
     }
-  }, 22000);
+  }, 6000);
 
   function finishOnce(fn) {
     if (settled) return;
@@ -2722,7 +2715,7 @@ window.syncFromCloud = async function(manualAlert) {
   try {
     if (manualAlert) setSyncBadge('Memuat dari Google Sheets...', true);
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const fetchTimeout = controller ? setTimeout(() => controller.abort(), 20000) : null;
+    const fetchTimeout = controller ? setTimeout(() => controller.abort(), 5500) : null;
     const res = await fetch(`${url}?action=load_simptk&t=${Date.now()}`, controller ? { signal: controller.signal } : {});
     if (fetchTimeout) clearTimeout(fetchTimeout);
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -3336,6 +3329,20 @@ function renderDashboard() {
         <td><strong>${wk.totalJp} JP</strong></td>
         <td><span class="badge ${wk.badgeClass}">${wk.statusTpg}</span></td>
       </tr>
+    `;
+  }).join('');
+}
+
+function renderMasterGtk() {
+  const q = (document.getElementById('searchGtkInput')?.value || '').toLowerCase();
+  const kat = document.getElementById('filterGtkKat')?.value || '';
+  const list = appState.gtk.filter(g => {
+    const matchQ = !q || g.nama.toLowerCase().includes(q) || (g.nip || '').includes(q) || g.kode.toLowerCase().includes(q);
+    const matchK = !kat || g.kategori === kat;
+    return matchQ && matchK;
+  });
+
+  document.getElementById('masterGtkBody').innerHTML = list.map(g => `
     <tr>
       <td>${g.id}</td>
       <td><span class="badge badge-gold">${g.kode}</span></td>
@@ -5172,44 +5179,13 @@ window.exportSkJadwalWord = function() {
 </html>`;
 
   const blob = new Blob(['\ufeff', wordHtml], { type: 'application/msword;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = baseName + '.doc';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-};
-
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', function() {
-    navigator.serviceWorker.register('./sw.js').catch(function(err) {
-      console.log('SW registration skipped:', err);
-    });
-  });
-}
-
-
-window.downloadWordDocument = function(wordHtml, baseName = 'Dokumen_SIM_PTK') {
-  const htmlContent =
-    '<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
-    'xmlns:w="urn:schemas-microsoft-com:office:word" ' +
-    'xmlns="http://www.w3.org/TR/REC-html40">' +
-    '<head><meta charset="utf-8"><title>' + baseName + '</title></head>' +
-    '<body><div class="Section1">' + wordHtml + '</div></body></html>';
-  const blob = new Blob(['\ufeff', htmlContent], { type: 'application/msword;charset=utf-8' });
   if (typeof triggerFileDownload === 'function') {
     triggerFileDownload(blob, baseName + '.doc');
   } else {
-    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url;
+    a.href = URL.createObjectURL(blob);
     a.download = baseName + '.doc';
-    document.body.appendChild(a);
     a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 };
 
@@ -5219,7 +5195,7 @@ window.exportEmisCsv = function() {
   const rows = appState.gtk.map(g => {
     const wk = calcWorkload(g.id);
     return [
-      g.kode, g.id, `"${g.nama}"`, "'" + (g.nip || '') + "'", g.kategori, `"${g.sertifikasi || ''}"`,
+      g.kode, g.id, `"${g.nama}"`, `"'${g.nip || ''}"`, g.kategori, `"${g.sertifikasi || ''}"`,
       g.nrg || '', wk.wali ? wk.wali.kelas : '', wk.jpTatapMuka, wk.jpEkuivalensiTotal, wk.totalJp, `"${wk.statusTpg}"`
     ].join(',');
   });
@@ -8886,12 +8862,8 @@ window.pullAbsensiPengawasOnly = async function() {
     return;
   }
   setSyncBadge('Menarik Absen Pengawas dari Cloud...', true);
-  let pulledAbs = false;
   try {
-    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const tId = ctrl ? setTimeout(() => ctrl.abort(), 20000) : null;
-    const res = await fetch(`${url}?action=get_absen_pengawas&t=${Date.now()}`, ctrl ? { signal: ctrl.signal } : {});
-    if (tId) clearTimeout(tId);
+    const res = await fetch(`${url}?action=get_absen_pengawas&t=${Date.now()}`);
     if (res.ok) {
       const data = await res.json();
       if (data && data.status === 'ok' && data.absensiPengawas && typeof data.absensiPengawas === 'object') {
@@ -8907,29 +8879,11 @@ window.pullAbsensiPengawasOnly = async function() {
           };
         });
         localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
-        pulledAbs = true;
       }
     }
   } catch (e) {}
-
-  try {
-    const ctrl2 = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const tId2 = ctrl2 ? setTimeout(() => ctrl2.abort(), 25000) : null;
-    const res2 = await fetch(`${url}?action=load_simptk&t=${Date.now()}`, ctrl2 ? { signal: ctrl2.signal } : {});
-    if (tId2) clearTimeout(tId2);
-    if (res2.ok) {
-      const data2 = await res2.json();
-      if (data2 && data2.status === 'ok' && data2.payload) {
-        applyLoadedCloudPayload(data2, false);
-        pulledAbs = true;
-      }
-    }
-  } catch (e) {}
-
+  await syncFromCloud(false);
   renderCekAbsenPengawas();
-  if (typeof renderJadwalPengawasHarianBerjalan === 'function') renderJadwalPengawasHarianBerjalan();
-  const nowStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-  setSyncBadge(pulledAbs ? `Absen Pengawas Tersinkron (${nowStr})` : 'Data Lokal Aktif (Cloud Lambat)', !pulledAbs);
 };
 
 
@@ -9105,29 +9059,18 @@ window.captureAbsenCameraPhoto = function() {
   const vid = document.getElementById('absenCameraVideo');
   const canvas = document.getElementById('absenPhotoCanvas');
   const prevImg = document.getElementById('absenCameraPreview');
-  if (!canvas) return;
-
-  const vw = (vid && (vid.videoWidth || vid.clientWidth)) || 240;
-  const vh = (vid && (vid.videoHeight || vid.clientHeight)) || 180;
+  if (!vid || !canvas || vid.style.display === 'none') return;
   canvas.width = 240;
   canvas.height = 180;
   const ctx = canvas.getContext('2d');
-
-  if (vid && vid.style.display !== 'none' && (vid.videoWidth || vid.readyState >= 2)) {
-    ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
-    _absenTempPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.55);
-  } else if (prevImg && prevImg.src && prevImg.style.display !== 'none') {
-    _absenTempPhotoDataUrl = prevImg.src;
+  ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+  _absenTempPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.45);
+  if (prevImg) {
+    prevImg.src = _absenTempPhotoDataUrl;
+    prevImg.style.display = 'block';
   }
-
-  if (_absenTempPhotoDataUrl) {
-    if (prevImg) {
-      prevImg.src = _absenTempPhotoDataUrl;
-      prevImg.style.display = 'block';
-    }
-    if (vid) vid.style.display = 'none';
-    stopAbsenCameraStream();
-  }
+  vid.style.display = 'none';
+  stopAbsenCameraStream();
 };
 
 window.triggerAbsenPhotoUpload = function() {
@@ -9179,25 +9122,6 @@ window.handleAbsenPhotoFile = function(event) {
 window.saveAbsenCameraPhoto = function() {
   const absKey = document.getElementById('absenMediaKey').value;
   if (!absKey) return;
-  const vid = document.getElementById('absenCameraVideo');
-  const canvas = document.getElementById('absenPhotoCanvas');
-  const prevImg = document.getElementById('absenCameraPreview');
-  if (!_absenTempPhotoDataUrl && vid && canvas && (vid.videoWidth || vid.readyState >= 2)) {
-    canvas.width = 240;
-    canvas.height = 180;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
-    _absenTempPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.55);
-    if (prevImg) {
-      prevImg.src = _absenTempPhotoDataUrl;
-      prevImg.style.display = 'block';
-    }
-    if (vid) vid.style.display = 'none';
-    stopAbsenCameraStream();
-  }
-  if (!_absenTempPhotoDataUrl && prevImg && prevImg.src && prevImg.style.display !== 'none') {
-    _absenTempPhotoDataUrl = prevImg.src;
-  }
   if (!_absenTempPhotoDataUrl) {
     alert('Silakan ambil foto atau pilih file gambar terlebih dahulu.');
     return;
